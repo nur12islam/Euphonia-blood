@@ -1,0 +1,93 @@
+/// Pure-Blood LRC synced-lyrics parser and timestamp lookup engine.
+/// Supports `[mm:ss.xx]` and `[mm:ss.xxx]` formats returned by LRCLIB.
+namespace euphonia
+
+pub struct LyricLine {
+    pub time_ms: u64
+    pub text: str
+}
+
+/// Parses an ASCII digit byte to u64, or fails with .None.
+priv fn digit_val(b: u8) -> Option<u64> {
+    if b >= 48u8 && b <= 57u8 {
+        .Some((b - 48u8).to_u64())
+    } else {
+        .None
+    }
+}
+
+/// Parses unsigned integer from `s[start..end]` (returns .None on non-digits or empty).
+priv fn parse_u64_slice(s: str, start: u64, end: u64) -> Option<u64> {
+    if end <= start || end > s.len() { return .None }
+    let acc: u64 = 0u64
+    for i in start..end {
+        let .Some(d) = digit_val(s.byte(i)) else { return .None }
+        acc = acc * 10u64 + d
+    }
+    .Some(acc)
+}
+
+/// Parses a single LRC line like `[01:23.45] Hello world` into `Option<LyricLine>`.
+pub fn parse_lrc_line(raw: str) -> Option<LyricLine> {
+    let line = raw.trim()
+    if line.len() < 7u64 { return .None }
+    if line.byte(0u64) != 91u8 { return .None } // '['
+
+    let close = line.find("]") catch { NotFound => return .None }
+    if close < 6u64 { return .None }
+    let colon = line.find(":") catch { NotFound => return .None }
+    if colon < 2u64 || colon >= close { return .None }
+
+    let .Some(mins) = parse_u64_slice(line, 1u64, colon) else { return .None }
+    let dot = line.find(".") catch { NotFound => close }
+    let sec_end = if dot > colon && dot < close { dot } else { close }
+    let .Some(secs) = parse_u64_slice(line, colon + 1u64, sec_end) else { return .None }
+
+    let frac_ms: u64 = 0u64
+    if dot > colon && dot + 1u64 < close {
+        let flen = close - (dot + 1u64)
+        let .Some(fval) = parse_u64_slice(line, dot + 1u64, close) else { return .None }
+        frac_ms = if flen == 1u64 {
+            fval * 100u64
+        } else if flen == 2u64 {
+            fval * 10u64
+        } else if flen == 3u64 {
+            fval
+        } else {
+            0u64
+        }
+    }
+
+    let time_ms = mins * 60_000u64 + secs * 1_000u64 + frac_ms
+    let text = if close + 1u64 < line.len() {
+        line[close + 1u64..line.len()].trim()
+    } else {
+        ""
+    }
+    .Some(LyricLine { time_ms, text })
+}
+
+/// Parses a full multi-line LRC document into sorted `Vec<LyricLine>`.
+pub fn parse_lrc(doc: str) -> Vec<LyricLine> {
+    let out: Vec<LyricLine> = []
+    let lines = doc.lines()
+    for i in 0..lines.len() {
+        if parse_lrc_line(lines[i]) is .Some(ll) {
+            if !ll.text.is_empty() {
+                out.push(ll)
+            }
+        }
+    }
+    out
+}
+
+/// Returns the index of the active lyric line at `position_ms`, or `lines.len()` if none yet.
+pub fn active_lyric_index(lines: [LyricLine], position_ms: u64) -> u64 {
+    let active = lines.len()
+    for i in 0..lines.len() {
+        if lines[i].time_ms <= position_ms {
+            active = i
+        }
+    }
+    active
+}

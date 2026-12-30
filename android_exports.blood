@@ -1,6 +1,6 @@
-/// Android `ANativeActivity` C23 ABI exports for Euphonia-blood (`android/AndroidApp.h`).
-/// Pairs Blood's `euphonia` domain models, 15-band parametric EQ, and Vulkan UI
-/// with `android/host/native_activity.c`.
+/// Android C23 ABI exports for Euphonia-blood (`libeuphonia_core.so`).
+/// Exposes Blood's 15-band parametric EQ / RBJ biquad DSP engine, theme palettes,
+/// preset definitions, and LRC synced-lyrics helpers to the Android shell via JNI.
 namespace euphonia
 
 @export("euphonia_dsp_response_db")
@@ -9,14 +9,39 @@ pub fn dsp_response_db(preset_index: u64, preamp_db: f64, sample_rate: f64, freq
     total_response_db(gains.view_of(), preamp_db, sample_rate, freq_hz)
 }
 
+@export("euphonia_dsp_custom_response_db")
+pub fn dsp_custom_response_db(gains: [f64], preamp_db: f64, sample_rate: f64, freq_hz: f64) -> f64 {
+    total_response_db(gains, preamp_db, sample_rate, freq_hz)
+}
+
 @export("euphonia_preset_count")
 pub fn c_preset_count() -> u64 {
     eq_preset_count()
 }
 
+@export("euphonia_band_count")
+pub fn c_band_count() -> u64 {
+    EQ_BAND_COUNT
+}
+
 @export("euphonia_band_freq_hz")
 pub fn c_band_freq_hz(index: u64) -> u32 {
     eq_band_freq_hz(index)
+}
+
+@export("euphonia_preset_gain_db")
+pub fn c_preset_gain_db(preset_index: u64, band_index: u64) -> f64 {
+    let gains = eq_preset_gains(preset_index)
+    if band_index < gains.len() {
+        gains[band_index]
+    } else {
+        0.0
+    }
+}
+
+@export("euphonia_clamp_gain_db")
+pub fn c_clamp_gain_db(db: f64) -> f64 {
+    clamp_eq_gain(db)
 }
 
 @export("euphonia_theme_primary")
@@ -37,4 +62,59 @@ pub fn c_theme_background(variant_idx: u32) -> u32 {
         _ => ThemeVariant.Amoled
     }
     palette_for(v).background
+}
+
+@export("euphonia_theme_surface")
+pub fn c_theme_surface(variant_idx: u32) -> u32 {
+    let v = match variant_idx {
+        0u32 => ThemeVariant.TealLime
+        1u32 => ThemeVariant.Dark
+        _ => ThemeVariant.Amoled
+    }
+    palette_for(v).surface
+}
+
+@export("euphonia_theme_surface_high")
+pub fn c_theme_surface_high(variant_idx: u32) -> u32 {
+    let v = match variant_idx {
+        0u32 => ThemeVariant.TealLime
+        1u32 => ThemeVariant.Dark
+        _ => ThemeVariant.Amoled
+    }
+    palette_for(v).surface_high
+}
+
+@export("euphonia_theme_secondary")
+pub fn c_theme_secondary(variant_idx: u32) -> u32 {
+    let v = match variant_idx {
+        0u32 => ThemeVariant.TealLime
+        1u32 => ThemeVariant.Dark
+        _ => ThemeVariant.Amoled
+    }
+    palette_for(v).secondary
+}
+
+/// Parses an LRC timestamp line and returns its timestamp in milliseconds,
+/// or `-1` if the line is not a valid synced lyric line.
+@export("euphonia_lrc_timestamp_ms")
+pub fn c_lrc_timestamp_ms(bytes: [u8]) -> i64 {
+    let s = std.text.from_utf8_slice(bytes) catch { Malformed { .. } => return -1 }
+    if parse_lrc_line(s) is .Some(ll) {
+        if ll.text.is_empty() { -1 } else { ll.time_ms.to_i64() }
+    } else {
+        -1
+    }
+}
+
+/// Given a sorted array of lyric timestamps (ms) and a playback position (ms),
+/// returns the active lyric line index (or -1 if before the first line).
+@export("euphonia_lrc_active_index")
+pub fn c_lrc_active_index(timestamps: [i64], position_ms: i64) -> i32 {
+    let active: i32 = -1
+    for i in 0..timestamps.len() {
+        if timestamps[i] <= position_ms {
+            active = i.to_i32()
+        }
+    }
+    active
 }

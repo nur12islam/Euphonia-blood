@@ -1,41 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.euphonia.blood"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    android:versionCode="2"
+    android:versionName="0.2.0">
 
     <uses-sdk
         android:minSdkVersion="28"
         android:targetSdkVersion="35" />
 
-    <uses-feature
-        android:name="android.hardware.vulkan.level"
-        android:required="false"
-        android:version="0" />
-    <uses-feature
-        android:name="android.hardware.vulkan.version"
-        android:required="false"
-        android:version="0x401000" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
         android:extractNativeLibs="false"
-        android:hasCode="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.EuphoniaBlood">
+        android:theme="@style/Theme.EuphoniaBlood"
+        android:usesCleartextTraffic="true">
 
         <activity
-            android:name="android.app.NativeActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density"
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:exported="true"
-            android:hardwareAccelerated="true"
-            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-
-            <meta-data
-                android:name="android.app.lib_name"
-                android:value="euphonia" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

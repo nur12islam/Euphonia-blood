@@ -78,3 +78,27 @@ test "state reducer handles playback, presets, and clamping" {
     assert s.preset_index == 0u64
     assert s.eq_gains[0u64] == 0.0
 }
+
+test "lrc parser extracts timestamps and text" {
+    let l1 = parse_lrc_line("[01:23.45] Hello Euphonia")
+    let .Some(a) = l1 else { assert false; return }
+    assert a.time_ms == 83_450u64
+    assert a.text == "Hello Euphonia"
+
+    let l2 = parse_lrc_line("[00:05.125] Millisecond precision")
+    let .Some(b) = l2 else { assert false; return }
+    assert b.time_ms == 5_125u64
+    assert b.text == "Millisecond precision"
+
+    assert parse_lrc_line("not a lyric") is .None
+}
+
+test "lrc active line lookup tracks playback position" {
+    let doc = "[00:00.00] Intro\n[00:10.50] First verse\n[00:22.00] Chorus\n"
+    let parsed = parse_lrc(doc)
+    assert parsed.len() == 3u64
+    assert active_lyric_index(parsed.view_of(), 0u64) == 0u64
+    assert active_lyric_index(parsed.view_of(), 9_999u64) == 0u64
+    assert active_lyric_index(parsed.view_of(), 10_500u64) == 1u64
+    assert active_lyric_index(parsed.view_of(), 30_000u64) == 2u64
+}
