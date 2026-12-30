@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized Euphonia audio waveform in Brand Lime #C9FB00 -->
+    <path
+        android:fillColor="#C9FB00"
+        android:pathData="M34,44c2.21,0 4,1.79 4,4v12c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-12c0,-2.21 1.79,-4 4,-4z" />
+    <path
+        android:fillColor="#38E5B7"
+        android:pathData="M47,33c2.21,0 4,1.79 4,4v34c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-34c0,-2.21 1.79,-4 4,-4z" />
+    <path
+        android:fillColor="#C9FB00"
+        android:pathData="M60,26c2.21,0 4,1.79 4,4v48c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-48c0,-2.21 1.79,-4 4,-4z" />
+    <path
+        android:fillColor="#A6FF38"
+        android:pathData="M73,39c2.21,0 4,1.79 4,4v22c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-22c0,-2.21 1.79,-4 4,-4z" />
+</vector>

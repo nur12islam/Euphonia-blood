@@ -1,0 +1,223 @@
+/// Euphonia-blood domain models and state management.
+/// Mirrors core playback, library, playlist, and equalizer state from Euphonia.
+namespace euphonia
+
+@derive(Copy, Eq, Show)
+pub enum Tab {
+    Home
+    Equalizer
+    Library
+    Settings
+}
+
+@derive(Copy, Eq, Show)
+pub enum RepeatMode {
+    Off
+    All
+    One
+}
+
+pub fn RepeatMode.next(m: RepeatMode) -> RepeatMode {
+    match m {
+        .Off => .All
+        .All => .One
+        .One => .Off
+    }
+}
+
+pub fn RepeatMode.label(m: RepeatMode) -> str {
+    match m {
+        .Off => "Repeat Off"
+        .All => "Repeat All"
+        .One => "Repeat One"
+    }
+}
+
+pub struct Track {
+    pub id: u64
+    pub title: str
+    pub artist: str
+    pub album: str
+    pub duration_sec: u32
+    pub format_label: str
+    pub hi_res: bool
+    pub liked: bool
+}
+
+pub struct Playlist {
+    pub id: u64
+    pub title: str
+    pub subtitle: str
+    pub track_count: u32
+}
+
+/// Formats seconds as `m:ss`.
+pub fn format_duration(sec: u32) -> str {
+    let m = sec / 60u32
+    let s = sec % 60u32
+    if s < 10u32 {
+        "$m:0$s"
+    } else {
+        "$m:$s"
+    }
+}
+
+pub fn seed_tracks() -> Vec<Track> {
+    [
+        Track { id: 1u64, title: "Midnight Resonance", artist: "Euphonia Ensemble", album: "Liquid Glass Sessions", duration_sec: 248u32, format_label: "FLAC 24-bit / 96 kHz", hi_res: true, liked: true },
+        Track { id: 2u64, title: "Velvet Horizon", artist: "Kira & Sol", album: "Nocturne Telemetry", duration_sec: 214u32, format_label: "FLAC 24-bit / 48 kHz", hi_res: true, liked: false },
+        Track { id: 3u64, title: "Subharmonic Drift", artist: "Analog Tide", album: "Bit-Perfect", duration_sec: 302u32, format_label: "FLAC 16-bit / 44.1 kHz", hi_res: true, liked: true },
+        Track { id: 4u64, title: "Glass Reflections", artist: "Nori Tan", album: "Expressive Motion", duration_sec: 196u32, format_label: "Opus 160 kbps", hi_res: false, liked: false },
+        Track { id: 5u64, title: "Amber Signal", artist: "Harbor Echo", album: "AutoEQ Reference", duration_sec: 263u32, format_label: "FLAC 24-bit / 96 kHz", hi_res: true, liked: true },
+        Track { id: 6u64, title: "Northern Wire", artist: "Silent Telemetry", album: "Deep Teal", duration_sec: 229u32, format_label: "FLAC 16-bit / 44.1 kHz", hi_res: true, liked: false },
+    ]
+}
+
+pub fn seed_playlists() -> Vec<Playlist> {
+    [
+        Playlist { id: 1u64, title: "Liked Songs", subtitle: "Synced library collection", track_count: 3u32 },
+        Playlist { id: 2u64, title: "Hi-Res Showcase", subtitle: "24-bit lossless reference tracks", track_count: 4u32 },
+        Playlist { id: 3u64, title: "Late Night Focus", subtitle: "Warm low-mid ambient mix", track_count: 18u32 },
+        Playlist { id: 4u64, title: "Studio Master EQ", subtitle: "Calibrated headphone picks", track_count: 12u32 },
+    ]
+}
+
+pub struct EuphoniaState {
+    pub tab: Tab
+    pub theme: ThemeVariant
+    pub playing: bool
+    pub current_index: u64
+    pub elapsed_sec: u32
+    pub shuffle: bool
+    pub repeat: RepeatMode
+    pub eq_enabled: bool
+    pub preset_index: u64
+    pub eq_gains: Vec<f64>
+    pub preamp_db: f64
+    pub bit_perfect_dac: bool
+    pub tracks: Vec<Track>
+    pub playlists: Vec<Playlist>
+}
+
+pub fn EuphoniaState.initial() -> EuphoniaState {
+    EuphoniaState {
+        tab: .Home,
+        theme: .TealLime,
+        playing: true,
+        current_index: 0u64,
+        elapsed_sec: 74u32,
+        shuffle: false,
+        repeat: .Off,
+        eq_enabled: true,
+        preset_index: 1u64,
+        eq_gains: eq_preset_gains(1u64),
+        preamp_db: -1.5,
+        bit_perfect_dac: true,
+        tracks: seed_tracks(),
+        playlists: seed_playlists(),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    SelectTab(Tab)
+    TogglePlay
+    NextTrack
+    PrevTrack
+    PlayIndex(u64)
+    ToggleLike(u64)
+    ToggleShuffle
+    CycleRepeat
+    ToggleEq
+    SelectPreset(u64)
+    AdjustBand { index: u64, delta_tenth_db: i32 }
+    ResetEq
+    CycleTheme
+    ToggleBitPerfect
+}
+
+pub fn apply_msg(mut s: EuphoniaState, msg: Msg) {
+    match msg {
+        .SelectTab(t) => { s.tab = t }
+        .TogglePlay => { s.playing = !s.playing }
+        .NextTrack => {
+            if !s.tracks.is_empty() {
+                s.current_index = (s.current_index + 1u64) % s.tracks.len()
+                s.elapsed_sec = 0u32
+            }
+        }
+        .PrevTrack => {
+            if !s.tracks.is_empty() {
+                let n = s.tracks.len()
+                s.current_index = (s.current_index + n - 1u64) % n
+                s.elapsed_sec = 0u32
+            }
+        }
+        .PlayIndex(i) => {
+            if i < s.tracks.len() {
+                s.current_index = i
+                s.playing = true
+                s.elapsed_sec = 0u32
+            }
+        }
+        .ToggleLike(i) => {
+            if i < s.tracks.len() {
+                s.tracks[i].liked = !s.tracks[i].liked
+            }
+        }
+        .ToggleShuffle => { s.shuffle = !s.shuffle }
+        .CycleRepeat => { s.repeat = s.repeat.next() }
+        .ToggleEq => { s.eq_enabled = !s.eq_enabled }
+        .SelectPreset(p) => {
+            if p < eq_preset_count() {
+                s.preset_index = p
+                s.eq_gains = eq_preset_gains(p)
+            }
+        }
+        .AdjustBand { index, delta_tenth_db } => {
+            if index < s.eq_gains.len() {
+                let delta = delta_tenth_db.to_f64() * 0.1
+                s.eq_gains[index] = clamp_eq_gain(s.eq_gains[index] + delta)
+            }
+        }
+        .ResetEq => {
+            s.preset_index = 0u64
+            s.eq_gains = eq_preset_gains(0u64)
+            s.preamp_db = 0.0
+        }
+        .CycleTheme => { s.theme = s.theme.next() }
+        .ToggleBitPerfect => { s.bit_perfect_dac = !s.bit_perfect_dac }
+    }
+}
+
+pub fn current_track_title(s: EuphoniaState) -> str {
+    if s.current_index < s.tracks.len() {
+        s.tracks[s.current_index].title.clone()
+    } else {
+        "No track"
+    }
+}
+
+pub fn current_track_artist(s: EuphoniaState) -> str {
+    if s.current_index < s.tracks.len() {
+        s.tracks[s.current_index].artist.clone()
+    } else {
+        ""
+    }
+}
+
+pub fn current_track_format(s: EuphoniaState) -> str {
+    if s.current_index < s.tracks.len() {
+        s.tracks[s.current_index].format_label.clone()
+    } else {
+        ""
+    }
+}
+
+pub fn current_track_duration(s: EuphoniaState) -> u32 {
+    if s.current_index < s.tracks.len() {
+        s.tracks[s.current_index].duration_sec
+    } else {
+        0u32
+    }
+}

@@ -1,0 +1,26 @@
+/// Euphonia-blood entrypoint.
+/// - `main()` runs a quick desktop verification summary of Euphonia's extracted
+///   theme palettes, 15-band parametric EQ / biquad DSP engine, and playback state.
+/// - `euphonia_draw` / `euphonia_on` (in `app_ui.blood`) drive Blood's
+///   `ui.android.Surface<Msg>` for native Vulkan rendering on Android arm64.
+namespace euphonia
+
+pub fn render_summary(s: EuphoniaState) -> str {
+    let p = palette_for(s.theme)
+    let resp_63 = total_response_db(s.eq_gains.view_of(), s.preamp_db, 48000.0, 63.0)
+    let resp_1k = total_response_db(s.eq_gains.view_of(), s.preamp_db, 48000.0, 1000.0)
+    let resp_10k = total_response_db(s.eq_gains.view_of(), s.preamp_db, 48000.0, 10000.0)
+    let state_lbl = if s.playing { "Playing" } else { "Paused" }
+    let eq_lbl = if s.eq_enabled { eq_preset_name(s.preset_index) } else { "Off" }
+    let r63 = resp_63.to_i64()
+    let r1k = resp_1k.to_i64()
+    let r10k = resp_10k.to_i64()
+    "Euphonia-blood v0.1.0\nTheme: ${s.theme.label()} (primary #C9FB00, bg=${p.background})\nTrack: ${current_track_title(s)} — ${current_track_artist(s)} [$state_lbl]\nFormat: ${current_track_format(s)} (${format_duration(s.elapsed_sec)} / ${format_duration(current_track_duration(s))})\nEQ: $eq_lbl (15 bands, preamp ${s.preamp_db.to_i64()} dB) | 63Hz=$r63 dB, 1K=$r1k dB, 10K=$r10k dB\nLibrary: ${s.tracks.len()} tracks, ${s.playlists.len()} playlists\n"
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let s = EuphoniaState.initial()
+        std.sys.Stdio.write_out(render_summary(s))?
+    }
+}

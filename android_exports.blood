@@ -1,0 +1,40 @@
+/// Android `ANativeActivity` C23 ABI exports for Euphonia-blood (`android/AndroidApp.h`).
+/// Pairs Blood's `euphonia` domain models, 15-band parametric EQ, and Vulkan UI
+/// with `android/host/native_activity.c`.
+namespace euphonia
+
+@export("euphonia_dsp_response_db")
+pub fn dsp_response_db(preset_index: u64, preamp_db: f64, sample_rate: f64, freq_hz: f64) -> f64 {
+    let gains = eq_preset_gains(preset_index)
+    total_response_db(gains.view_of(), preamp_db, sample_rate, freq_hz)
+}
+
+@export("euphonia_preset_count")
+pub fn c_preset_count() -> u64 {
+    eq_preset_count()
+}
+
+@export("euphonia_band_freq_hz")
+pub fn c_band_freq_hz(index: u64) -> u32 {
+    eq_band_freq_hz(index)
+}
+
+@export("euphonia_theme_primary")
+pub fn c_theme_primary(variant_idx: u32) -> u32 {
+    let v = match variant_idx {
+        0u32 => ThemeVariant.TealLime
+        1u32 => ThemeVariant.Dark
+        _ => ThemeVariant.Amoled
+    }
+    palette_for(v).primary
+}
+
+@export("euphonia_theme_background")
+pub fn c_theme_background(variant_idx: u32) -> u32 {
+    let v = match variant_idx {
+        0u32 => ThemeVariant.TealLime
+        1u32 => ThemeVariant.Dark
+        _ => ThemeVariant.Amoled
+    }
+    palette_for(v).background
+}

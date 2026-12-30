@@ -1,0 +1,343 @@
+/// Native Blood Vulkan UI for Euphonia-blood.
+/// Uses Euphonia's real Teal & Brand Lime / Dark / AMOLED palette tokens from
+/// `Md3SchemeBuilder.kt` and the 4 dp spacing rhythm from `DESIGN.md`.
+namespace euphonia
+
+priv fn font_size(size: f32, _weight: u16) -> ui.Font {
+    ui.Font { size_pt: size }
+}
+
+priv fn card_style(mut v: ui.View<Msg>, p: Palette, radius: f32, pad: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(p.surface)),
+        border_w: 1.0,
+        border: .Some(rgb(p.outline_variant)),
+        radius,
+        pad: ui.Insets.all(pad),
+    })
+}
+
+priv fn chip_style(mut v: ui.View<Msg>, p: Palette, active: bool) -> ui.StyleId {
+    let bg = if active { rgb(p.primary) } else { rgb(p.surface_high) }
+    let fg = if active { rgb(p.on_primary) } else { rgb(p.on_background) }
+    v.style(ui.Style {
+        bg: .Some(bg),
+        pressed_bg: .Some(rgb(p.surface_highest)),
+        color: .Some(fg),
+        radius: 16.0,
+        pad: ui.Insets.xy(12.0, 8.0),
+        font: font_size(12.0, 600u16),
+    })
+}
+
+priv fn text_style(mut v: ui.View<Msg>, color: u32, size: f32, weight: u16) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(rgb(color)),
+        font: font_size(size, weight),
+    })
+}
+
+priv fn draw_header(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style {
+        bg: .Some(rgb(p.surface_low)),
+        border_w: 1.0,
+        border: .Some(rgb(p.outline_variant)),
+        pad: ui.Insets.xy(16.0, 12.0),
+    })
+    v.row("header", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: bg }) { mut v =>
+        v.col("brand", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+            let title_st = text_style(mut v, p.primary, 18.0, 700u16)
+            v.text("wordmark", "EUPHONIA", title_st)
+            let sub = if s.bit_perfect_dac { "Blood · Hi-Res Bit-Perfect" } else { "Blood · Standard Output" }
+            let sub_st = text_style(mut v, p.on_surface_variant, 11.0, 500u16)
+            v.text("subtitle", sub, sub_st)
+        }
+        let th_st = chip_style(mut v, p, false)
+        v.button_box("theme_btn", s.theme.label(), .Hug, .Fixed(36.0), th_st, .CycleTheme)
+    }
+}
+
+priv fn draw_hero_player(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    let hero = v.style(ui.Style {
+        bg: .Some(rgb(p.primary_container)),
+        border_w: 1.0,
+        border: .Some(rgb(p.outline)),
+        radius: 20.0,
+        pad: ui.Insets.all(16.0),
+    })
+    v.col("hero", ui.Box { w: .Fill, h: .Hug, gap: 12.0, style: hero }) { mut v =>
+        v.row("hero_top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            let badge_st = v.style(ui.Style {
+                bg: .Some(rgb(p.surface_lowest)),
+                color: .Some(rgb(p.secondary)),
+                radius: 10.0,
+                pad: ui.Insets.xy(10.0, 4.0),
+                font: font_size(11.0, 600u16),
+            })
+            v.text("format_badge", current_track_format(s), badge_st)
+            let eq_label = if s.eq_enabled { "EQ: ${eq_preset_name(s.preset_index)}" } else { "EQ: Off" }
+            let eq_st = text_style(mut v, p.on_primary_container, 11.0, 600u16)
+            v.text("eq_badge", eq_label, eq_st)
+        }
+
+        v.col("hero_meta", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            let t_st = text_style(mut v, p.on_background, 22.0, 700u16)
+            v.text("now_title", current_track_title(s), t_st)
+            let a_st = text_style(mut v, p.on_surface_variant, 14.0, 500u16)
+            v.text("now_artist", current_track_artist(s), a_st)
+        }
+
+        // Progress bar
+        let dur = current_track_duration(s)
+        let pct = if dur > 0u32 { std.num.clamp<f32>(s.elapsed_sec.to_f32() / dur.to_f32(), 0.0, 1.0) } else { 0.0 }
+        let track_bg = v.style(ui.Style { bg: .Some(rgb(p.surface_lowest)), radius: 4.0 })
+        let fill_w = std.num.max<f32>(16.0, 300.0 * pct)
+        v.row("progress_bar", ui.Box { w: .Fill, h: .Fixed(6.0), style: track_bg }) { mut v =>
+            let fill_st = v.style(ui.Style { bg: .Some(rgb(p.primary)), radius: 4.0 })
+            v.col("progress_fill", ui.Box { w: .Fixed(fill_w), h: .Fixed(6.0), style: fill_st }) { mut _v => }
+        }
+
+        v.row("progress_labels", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween }) { mut v =>
+            let tm_st = text_style(mut v, p.on_surface_variant, 11.0, 500u16)
+            v.text("elapsed", format_duration(s.elapsed_sec), tm_st)
+            v.text("duration", format_duration(dur), tm_st)
+        }
+
+        // Transport controls
+        v.row("controls", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            let sh_st = chip_style(mut v, p, s.shuffle)
+            v.button_box("shuffle", "Shuf", .Hug, .Fixed(40.0), sh_st, .ToggleShuffle)
+            let nav_st = chip_style(mut v, p, false)
+            v.button_box("prev", "Prev", .Hug, .Fixed(40.0), nav_st, .PrevTrack)
+            let play_st = v.style(ui.Style {
+                bg: .Some(rgb(p.primary)),
+                pressed_bg: .Some(rgb(p.tertiary)),
+                color: .Some(rgb(p.on_primary)),
+                radius: 22.0,
+                pad: ui.Insets.xy(20.0, 10.0),
+                font: font_size(14.0, 700u16),
+            })
+            let play_lbl = if s.playing { "Pause" } else { "Play" }
+            v.button_box("play", play_lbl, .Hug, .Fixed(44.0), play_st, .TogglePlay)
+            v.button_box("next", "Next", .Hug, .Fixed(40.0), nav_st, .NextTrack)
+            let rp_st = chip_style(mut v, p, s.repeat != .Off)
+            let rp_lbl = match s.repeat { .Off => "Rpt", .All => "All", .One => "1" }
+            v.button_box("repeat", rp_lbl, .Hug, .Fixed(40.0), rp_st, .CycleRepeat)
+        }
+    }
+}
+
+priv fn draw_home(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    v.col("home_col", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }) { mut v =>
+        draw_hero_player(s, p, mut v)
+
+        let sec_st = text_style(mut v, p.on_surface_variant, 12.0, 700u16)
+        v.text("up_next_label", "UP NEXT", sec_st)
+
+        for i in 0..s.tracks.len() {
+            let t = s.tracks[i]
+            let is_cur = i == s.current_index
+            let row_bg = if is_cur { rgb(p.surface_highest) } else { rgb(p.surface) }
+            let row_border = if is_cur { rgb(p.primary) } else { rgb(p.outline_variant) }
+            let row_st = v.style(ui.Style {
+                bg: .Some(row_bg),
+                border_w: 1.0,
+                border: .Some(row_border),
+                radius: 14.0,
+                pad: ui.Insets.xy(12.0, 10.0),
+            })
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween, style: row_st }) { mut v =>
+                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    let name_col = if is_cur { p.primary } else { p.on_background }
+                    let n_st = text_style(mut v, name_col, 14.0, 600u16)
+                    v.text("title", t.title, n_st)
+                    let sub_st = text_style(mut v, p.on_surface_variant, 12.0, 400u16)
+                    v.text("artist", "${t.artist} · ${format_duration(t.duration_sec)}", sub_st)
+                }
+                let play_st = chip_style(mut v, p, is_cur)
+                let lbl = if is_cur && s.playing { "Playing" } else { "Play" }
+                v.button_box("play_row", lbl, .Hug, .Fixed(36.0), play_st, .PlayIndex(i))
+                let lk_st = chip_style(mut v, p, t.liked)
+                let lk_lbl = if t.liked { "Liked" } else { "Like" }
+                v.button_box("like_row", lk_lbl, .Hug, .Fixed(36.0), lk_st, .ToggleLike(i))
+            }
+        }
+    }
+}
+
+priv fn draw_equalizer(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    v.col("eq_col", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        let hdr_st = card_style(mut v, p, 16.0, 12.0)
+        v.row("eq_header", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: hdr_st }) { mut v =>
+            v.col("eq_info", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                let h_st = text_style(mut v, p.on_background, 16.0, 700u16)
+                v.text("eq_title", "15-Band Parametric EQ", h_st)
+                let sub_st = text_style(mut v, p.secondary, 12.0, 500u16)
+                v.text("eq_sub", "Preset: ${eq_preset_name(s.preset_index)} · ±8 dB", sub_st)
+            }
+            v.row("eq_btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                let on_st = chip_style(mut v, p, s.eq_enabled)
+                let on_lbl = if s.eq_enabled { "ON" } else { "OFF" }
+                v.button_box("eq_toggle", on_lbl, .Hug, .Fixed(36.0), on_st, .ToggleEq)
+                let rst_st = chip_style(mut v, p, false)
+                v.button_box("eq_reset", "Reset", .Hug, .Fixed(36.0), rst_st, .ResetEq)
+            }
+        }
+
+        // Preset selector grid (2 rows of 4 key presets)
+        let presets_lbl = text_style(mut v, p.on_surface_variant, 12.0, 700u16)
+        v.text("presets_lbl", "CURATED PRESETS (FROM EUPHONIA)", presets_lbl)
+        v.row("preset_row_1", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for idx in 0u64..4u64 {
+                let st = chip_style(mut v, p, s.preset_index == idx)
+                v.button_box("p_$idx", eq_preset_name(idx), .Hug, .Fixed(34.0), st, .SelectPreset(idx))
+            }
+        }
+        v.row("preset_row_2", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for idx in 4u64..8u64 {
+                let st = chip_style(mut v, p, s.preset_index == idx)
+                v.button_box("p_$idx", eq_preset_name(idx), .Hug, .Fixed(34.0), st, .SelectPreset(idx))
+            }
+        }
+        v.row("preset_row_3", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            for idx in 8u64..12u64 {
+                let st = chip_style(mut v, p, s.preset_index == idx)
+                v.button_box("p_$idx", eq_preset_name(idx), .Hug, .Fixed(34.0), st, .SelectPreset(idx))
+            }
+        }
+
+        // 15 ISO bands
+        let bands_lbl = text_style(mut v, p.on_surface_variant, 12.0, 700u16)
+        v.text("bands_lbl", "BANDS (ISO 2/3-OCTAVE)", bands_lbl)
+        for i in 0..EQ_BAND_COUNT {
+            let gain = if i < s.eq_gains.len() { s.eq_gains[i] } else { 0.0 }
+            let tenths = (gain * 10.0).to_i64()
+            let row_st = card_style(mut v, p, 10.0, 8.0)
+            v.row_ix(i + 100u64, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween, style: row_st }) { mut v =>
+                let f_st = text_style(mut v, p.primary, 12.0, 700u16)
+                v.text_box("hz", "${eq_band_label(i)} Hz", .Fixed(64.0), .Hug, f_st)
+                let norm = std.num.clamp<f32>(((gain + 8.0) / 16.0).to_f32(), 0.05, 1.0)
+                let bar_bg = v.style(ui.Style { bg: .Some(rgb(p.surface_lowest)), radius: 4.0 })
+                v.row("bar_bg", ui.Box { w: .Fixed(120.0), h: .Fixed(8.0), style: bar_bg }) { mut v =>
+                    let bar_col = if s.eq_enabled { rgb(p.secondary) } else { rgb(p.outline) }
+                    let fill_st = v.style(ui.Style { bg: .Some(bar_col), radius: 4.0 })
+                    v.col("bar_fill", ui.Box { w: .Fixed(120.0 * norm), h: .Fixed(8.0), style: fill_st }) { mut _v => }
+                }
+                let g_st = text_style(mut v, p.on_background, 12.0, 500u16)
+                let sign = if tenths >= 0 { "+" } else { "" }
+                let whole = tenths / 10
+                let rem = tenths % 10
+                let frac = if rem < 0 { -rem } else { rem }
+                v.text_box("db", "$sign$whole.$frac dB", .Fixed(56.0), .Hug, g_st)
+                let btn_st = chip_style(mut v, p, false)
+                v.button_box("minus", "-", .Fixed(32.0), .Fixed(32.0), btn_st, .AdjustBand { index: i, delta_tenth_db: -5 })
+                v.button_box("plus", "+", .Fixed(32.0), .Fixed(32.0), btn_st, .AdjustBand { index: i, delta_tenth_db: 5 })
+            }
+        }
+    }
+}
+
+priv fn draw_library(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    v.col("lib_col", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        let sec_st = text_style(mut v, p.on_surface_variant, 12.0, 700u16)
+        v.text("lib_hdr", "PLAYLISTS & COLLECTIONS", sec_st)
+        for i in 0..s.playlists.len() {
+            let pl = s.playlists[i]
+            let st = card_style(mut v, p, 14.0, 14.0)
+            v.row_ix(i + 200u64, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: st }) { mut v =>
+                v.col("pl_meta", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    let t_st = text_style(mut v, p.on_background, 15.0, 700u16)
+                    v.text("pl_title", pl.title, t_st)
+                    let s_st = text_style(mut v, p.on_surface_variant, 12.0, 400u16)
+                    v.text("pl_sub", pl.subtitle, s_st)
+                }
+                let cnt_st = text_style(mut v, p.primary, 12.0, 600u16)
+                v.text("pl_cnt", "${pl.track_count} tracks", cnt_st)
+            }
+        }
+    }
+}
+
+priv fn draw_settings(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    v.col("set_col", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        let sec_st = text_style(mut v, p.on_surface_variant, 12.0, 700u16)
+        v.text("set_hdr", "APPEARANCE & AUDIO", sec_st)
+
+        let c1 = card_style(mut v, p, 14.0, 14.0)
+        v.row("set_theme", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: c1 }) { mut v =>
+            v.col("t_meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                let t_st = text_style(mut v, p.on_background, 15.0, 600u16)
+                v.text("t_name", "Color Palette", t_st)
+                let s_st = text_style(mut v, p.on_surface_variant, 12.0, 400u16)
+                v.text("t_sub", "Extracted from Euphonia Md3SchemeBuilder", s_st)
+            }
+            let b_st = chip_style(mut v, p, true)
+            v.button_box("t_cycle", s.theme.label(), .Hug, .Fixed(36.0), b_st, .CycleTheme)
+        }
+
+        let c2 = card_style(mut v, p, 14.0, 14.0)
+        v.row("set_dac", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, style: c2 }) { mut v =>
+            v.col("d_meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                let t_st = text_style(mut v, p.on_background, 15.0, 600u16)
+                v.text("d_name", "Bit-Perfect USB DAC", t_st)
+                let s_st = text_style(mut v, p.on_surface_variant, 12.0, 400u16)
+                v.text("d_sub", "Direct hardware bypass mode flag", s_st)
+            }
+            let b_st = chip_style(mut v, p, s.bit_perfect_dac)
+            let lbl = if s.bit_perfect_dac { "ON" } else { "OFF" }
+            v.button_box("d_toggle", lbl, .Hug, .Fixed(36.0), b_st, .ToggleBitPerfect)
+        }
+
+        let c3 = card_style(mut v, p, 14.0, 14.0)
+        v.col("set_about", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: c3 }) { mut v =>
+            let t_st = text_style(mut v, p.primary, 15.0, 700u16)
+            v.text("ab_title", "Euphonia-blood v0.1.0", t_st)
+            let s_st = text_style(mut v, p.on_surface_variant, 12.0, 400u16)
+            v.text("ab_body", "Compiled with Blood 0.0.28 for android-arm64 (API 28+, Vulkan 1.1, 16 KB page-aligned ELF).", s_st)
+        }
+    }
+}
+
+priv fn draw_bottom_nav(s: EuphoniaState, p: Palette, mut v: ui.View<Msg>) {
+    let nav_st = v.style(ui.Style {
+        bg: .Some(rgb(p.surface_low)),
+        border_w: 1.0,
+        border: .Some(rgb(p.outline_variant)),
+        pad: ui.Insets.xy(12.0, 10.0),
+    })
+    v.row("bottom_nav", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .SpaceBetween, style: nav_st }) { mut v =>
+        let h_st = chip_style(mut v, p, s.tab == .Home)
+        v.button_box("tab_home", "Home", .Fill, .Fixed(42.0), h_st, .SelectTab(.Home))
+        let e_st = chip_style(mut v, p, s.tab == .Equalizer)
+        v.button_box("tab_eq", "EQ", .Fill, .Fixed(42.0), e_st, .SelectTab(.Equalizer))
+        let l_st = chip_style(mut v, p, s.tab == .Library)
+        v.button_box("tab_lib", "Library", .Fill, .Fixed(42.0), l_st, .SelectTab(.Library))
+        let s_st = chip_style(mut v, p, s.tab == .Settings)
+        v.button_box("tab_set", "Settings", .Fill, .Fixed(42.0), s_st, .SelectTab(.Settings))
+    }
+}
+
+/// Top-level draw callback invoked by Blood's `ui.android.Surface<Msg>`.
+pub fn euphonia_draw(s: EuphoniaState, mut v: ui.View<Msg>) {
+    let p = palette_for(s.theme)
+    let root_st = v.style(ui.Style { bg: .Some(rgb(p.background)) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        draw_header(s, p, mut v)
+        let scroll_st = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+        v.scroll("content", ui.Box { w: .Fill, h: .Fill, style: scroll_st }) { mut v =>
+            match s.tab {
+                .Home => draw_home(s, p, mut v)
+                .Equalizer => draw_equalizer(s, p, mut v)
+                .Library => draw_library(s, p, mut v)
+                .Settings => draw_settings(s, p, mut v)
+            }
+        }
+        draw_bottom_nav(s, p, mut v)
+    }
+}
+
+/// Top-level message reducer callback invoked by Blood's `ui.android.Surface<Msg>`.
+pub fn euphonia_on(mut s: EuphoniaState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    apply_msg(mut s, msg)
+    move cmds
+}

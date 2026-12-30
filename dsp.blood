@@ -1,0 +1,256 @@
+/// Pure-Blood 15-band Parametric Equalizer and RBJ Biquad DSP Engine.
+/// Ported from Euphonia's `app/src/main/cpp/ParametricEq.{h,cpp}` and
+/// `data/local/EqualizerPreferences.kt`.
+namespace euphonia
+
+pub const EQ_BAND_COUNT: u64 = 15u64
+pub const EQ_MAX_GAIN_DB: f64 = 8.0
+pub const EQ_MIN_GAIN_DB: f64 = -8.0
+
+/// 15 standard ISO 2/3-octave center frequencies (Hz).
+pub fn eq_band_freq_hz(index: u64) -> u32 {
+    match index {
+        0u64 => 25u32
+        1u64 => 40u32
+        2u64 => 63u32
+        3u64 => 100u32
+        4u64 => 160u32
+        5u64 => 250u32
+        6u64 => 400u32
+        7u64 => 630u32
+        8u64 => 1000u32
+        9u64 => 1600u32
+        10u64 => 2500u32
+        11u64 => 4000u32
+        12u64 => 6300u32
+        13u64 => 10000u32
+        _ => 16000u32
+    }
+}
+
+/// Compact frequency label matching `eqBandLabel(hz)` in EqualizerPreferences.kt.
+pub fn eq_band_label(index: u64) -> str {
+    let hz = eq_band_freq_hz(index)
+    if hz >= 1000u32 {
+        "${hz / 1000u32}K"
+    } else {
+        "$hz"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FilterType {
+    Peaking
+    LowShelf
+    HighShelf
+    LowPass
+    HighPass
+}
+
+@derive(Copy, Show)
+pub struct BiquadCoeffs {
+    pub b0: f64
+    pub b1: f64
+    pub b2: f64
+    pub a1: f64
+    pub a2: f64
+}
+
+pub fn BiquadCoeffs.identity() -> BiquadCoeffs {
+    BiquadCoeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 }
+}
+
+/// Direct Form II Transposed stereo filter state.
+@derive(Copy, Show)
+pub struct BiquadState {
+    pub z1_l: f64
+    pub z2_l: f64
+    pub z1_r: f64
+    pub z2_r: f64
+}
+
+pub fn BiquadState.zero() -> BiquadState {
+    BiquadState { z1_l: 0.0, z2_l: 0.0, z1_r: 0.0, z2_r: 0.0 }
+}
+
+/// Clamps gain to Euphonia's clean headroom window [-8 dB, +8 dB].
+pub fn clamp_eq_gain(db: f64) -> f64 {
+    std.num.clamp<f64>(db, EQ_MIN_GAIN_DB, EQ_MAX_GAIN_DB)
+}
+
+/// Converts decibels to linear amplitude multiplier.
+pub fn db_to_linear(db: f64) -> f64 {
+    std.f64.pow(10.0, db / 20.0)
+}
+
+/// Computes RBJ Audio EQ Cookbook biquad coefficients for a band.
+/// Mirrors `ParametricEq::design` in `ParametricEq.cpp`.
+pub fn design_biquad(
+    kind: FilterType,
+    freq_hz: f64,
+    gain_db: f64,
+    q: f64,
+    sample_rate: f64,
+) -> BiquadCoeffs {
+    if sample_rate <= 0.0 || freq_hz <= 0.0 || freq_hz >= sample_rate * 0.49 {
+        return BiquadCoeffs.identity()
+    }
+    let safe_q = std.num.clamp<f64>(q, 0.05, 30.0)
+    let w0 = 2.0 * std.f64.PI * freq_hz / sample_rate
+    let cos_w0 = std.f64.cos(w0)
+    let sin_w0 = std.f64.sin(w0)
+    let alpha = sin_w0 / (2.0 * safe_q)
+    let a = std.f64.pow(10.0, gain_db / 40.0)
+
+    let b0: f64 = 1.0
+    let b1: f64 = 0.0
+    let b2: f64 = 0.0
+    let a0: f64 = 1.0
+    let a1: f64 = 0.0
+    let a2: f64 = 0.0
+
+    match kind {
+        .Peaking => {
+            b0 = 1.0 + alpha * a
+            b1 = -2.0 * cos_w0
+            b2 = 1.0 - alpha * a
+            a0 = 1.0 + alpha / a
+            a1 = -2.0 * cos_w0
+            a2 = 1.0 - alpha / a
+        }
+        .LowShelf => {
+            let sq = 2.0 * std.f64.sqrt(a) * alpha
+            b0 = a * ((a + 1.0) - (a - 1.0) * cos_w0 + sq)
+            b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cos_w0)
+            b2 = a * ((a + 1.0) - (a - 1.0) * cos_w0 - sq)
+            a0 = (a + 1.0) + (a - 1.0) * cos_w0 + sq
+            a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cos_w0)
+            a2 = (a + 1.0) + (a - 1.0) * cos_w0 - sq
+        }
+        .HighShelf => {
+            let sq = 2.0 * std.f64.sqrt(a) * alpha
+            b0 = a * ((a + 1.0) + (a - 1.0) * cos_w0 + sq)
+            b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0)
+            b2 = a * ((a + 1.0) + (a - 1.0) * cos_w0 - sq)
+            a0 = (a + 1.0) - (a - 1.0) * cos_w0 + sq
+            a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cos_w0)
+            a2 = (a + 1.0) - (a - 1.0) * cos_w0 - sq
+        }
+        .LowPass => {
+            b0 = (1.0 - cos_w0) * 0.5
+            b1 = 1.0 - cos_w0
+            b2 = (1.0 - cos_w0) * 0.5
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cos_w0
+            a2 = 1.0 - alpha
+        }
+        .HighPass => {
+            b0 = (1.0 + cos_w0) * 0.5
+            b1 = -(1.0 + cos_w0)
+            b2 = (1.0 + cos_w0) * 0.5
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cos_w0
+            a2 = 1.0 - alpha
+        }
+    }
+
+    if a0 == 0.0 || !std.f64.is_finite(a0) {
+        return BiquadCoeffs.identity()
+    }
+    BiquadCoeffs {
+        b0: b0 / a0,
+        b1: b1 / a0,
+        b2: b2 / a0,
+        a1: a1 / a0,
+        a2: a2 / a0,
+    }
+}
+
+/// Evaluates the magnitude response (in linear ratio) of a biquad at `freq_hz`.
+pub fn biquad_magnitude(c: BiquadCoeffs, sample_rate: f64, freq_hz: f64) -> f64 {
+    if sample_rate <= 0.0 || freq_hz <= 0.0 { return 1.0 }
+    let w = 2.0 * std.f64.PI * freq_hz / sample_rate
+    let cos1 = std.f64.cos(w)
+    let sin1 = std.f64.sin(w)
+    let cos2 = std.f64.cos(2.0 * w)
+    let sin2 = std.f64.sin(2.0 * w)
+
+    let num_re = c.b0 + c.b1 * cos1 + c.b2 * cos2
+    let num_im = -(c.b1 * sin1 + c.b2 * sin2)
+    let den_re = 1.0 + c.a1 * cos1 + c.a2 * cos2
+    let den_im = -(c.a1 * sin1 + c.a2 * sin2)
+
+    let num = std.f64.sqrt(num_re * num_re + num_im * num_im)
+    let den = std.f64.sqrt(den_re * den_re + den_im * den_im)
+    if den <= 1.0e-12 { return 1.0 }
+    num / den
+}
+
+/// Processes one left-channel sample through a Direct Form II Transposed biquad.
+pub fn biquad_tick_left(c: BiquadCoeffs, mut s: BiquadState, input: f64) -> f64 {
+    let out = c.b0 * input + s.z1_l
+    s.z1_l = c.b1 * input - c.a1 * out + s.z2_l
+    s.z2_l = c.b2 * input - c.a2 * out
+    if std.f64.abs(s.z1_l) < 1.0e-20 { s.z1_l = 0.0 }
+    if std.f64.abs(s.z2_l) < 1.0e-20 { s.z2_l = 0.0 }
+    out
+}
+
+/// Curated 15-band EQ preset matching `EqualizerPreferences.kt`.
+pub struct EqPreset {
+    pub name: str
+    pub gains_db: Vec<f64>
+}
+
+pub fn eq_preset_count() -> u64 { 12u64 }
+
+pub fn eq_preset_name(index: u64) -> str {
+    match index {
+        0u64 => "Default"
+        1u64 => "Studio Master"
+        2u64 => "Acoustic"
+        3u64 => "Vocal Clarity"
+        4u64 => "Classical"
+        5u64 => "Jazz"
+        6u64 => "Rock"
+        7u64 => "Pop"
+        8u64 => "Treble Air"
+        9u64 => "Deep Bass Clean"
+        10u64 => "Electronic"
+        _ => "R&B"
+    }
+}
+
+/// Returns the exact 15-band gain curve (dB) extracted from Euphonia's `EqualizerPresets.ALL`.
+pub fn eq_preset_gains(index: u64) -> Vec<f64> {
+    match index {
+        0u64 => [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        1u64 => [2.6, 2.8, 2.2, 0.6, -1.8, -2.6, -1.2, 0.0, 1.2, 2.4, 3.6, 4.0, 4.2, 4.5, 4.8]
+        2u64 => [3.0, 2.5, 2.0, 1.5, 0.5, 1.0, 1.5, 2.0, 2.0, 1.5, 1.0, 1.0, 1.0, 1.5, 1.5]
+        3u64 => [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.5, 1.0]
+        4u64 => [3.0, 2.5, 2.0, 1.5, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0]
+        5u64 => [2.5, 2.0, 1.5, 1.0, 0.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.0, 2.5, 2.5, 2.5]
+        6u64 => [4.0, 3.5, 3.0, 1.5, 0.0, -1.0, -1.0, -0.5, 0.5, 1.5, 2.5, 3.0, 3.5, 4.0, 4.0]
+        7u64 => [-1.0, -0.5, 0.0, 1.0, 1.5, 2.0, 2.0, 1.5, 1.0, 0.5, 0.5, 1.0, 1.5, 2.0, 2.5]
+        8u64 => [0.0, 0.0, 0.0, -0.5, -0.5, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.5, 4.5, 5.0]
+        9u64 => [5.0, 4.5, 3.5, 2.5, 1.0, 0.0, -0.5, -0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5]
+        10u64 => [4.5, 4.0, 3.0, 2.0, 0.5, -0.5, 0.0, 1.0, 2.0, 2.5, 2.5, 2.5, 3.0, 3.5, 4.0]
+        _ => [5.0, 4.5, 3.5, 2.0, 1.0, -0.5, -1.0, -0.5, 0.5, 1.5, 2.0, 2.5, 3.0, 3.0, 3.0]
+    }
+}
+
+/// Computes the combined frequency response (dB) of all 15 bands + preamp at `freq_hz`.
+pub fn total_response_db(gains_db: [f64], preamp_db: f64, sample_rate: f64, freq_hz: f64) -> f64 {
+    let mag: f64 = db_to_linear(preamp_db)
+    let count = std.num.min<u64>(gains_db.len(), EQ_BAND_COUNT)
+    for i in 0..count {
+        let g = gains_db[i]
+        if std.f64.abs(g) >= 0.001 {
+            let f = eq_band_freq_hz(i).to_f64()
+            let c = design_biquad(.Peaking, f, g, 1.4, sample_rate)
+            mag = mag * biquad_magnitude(c, sample_rate, freq_hz)
+        }
+    }
+    if mag <= 1.0e-12 { return -60.0 }
+    20.0 * std.f64.log10(mag)
+}

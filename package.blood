@@ -1,0 +1,19 @@
+/// Euphonia rebuilt in Blood — native Vulkan Android music player & 15-band parametric EQ.
+Package {
+    name: "euphonia"
+    version: "0.1.0"
+    entry: "euphonia.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "euphonia_dsp_response_db",
+            "euphonia_preset_count",
+            "euphonia_band_freq_hz",
+            "euphonia_theme_primary",
+            "euphonia_theme_background",
+        ]
+    }
+}

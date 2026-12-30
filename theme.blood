@@ -1,0 +1,123 @@
+/// Euphonia theme palette tokens extracted from `ui/theme/Md3SchemeBuilder.kt`.
+/// Supports Euphonia's signature Teal & Brand Lime, Dark, and Pure Black (AMOLED) modes.
+namespace euphonia
+
+@derive(Copy, Eq, Show)
+pub enum ThemeVariant {
+    TealLime
+    Dark
+    Amoled
+}
+
+pub fn ThemeVariant.label(v: ThemeVariant) -> str {
+    match v {
+        .TealLime => "Teal Lime"
+        .Dark => "Dark"
+        .Amoled => "AMOLED"
+    }
+}
+
+pub fn ThemeVariant.next(v: ThemeVariant) -> ThemeVariant {
+    match v {
+        .TealLime => .Dark
+        .Dark => .Amoled
+        .Amoled => .TealLime
+    }
+}
+
+/// ARGB/RGB color triplet stored as 0xRRGGBB hex + helper to convert to `ui.Color`.
+@derive(Copy, Eq, Show)
+pub struct Palette {
+    pub primary: u32
+    pub on_primary: u32
+    pub primary_container: u32
+    pub on_primary_container: u32
+    pub secondary: u32
+    pub tertiary: u32
+    pub background: u32
+    pub on_background: u32
+    pub surface_lowest: u32
+    pub surface_low: u32
+    pub surface: u32
+    pub surface_high: u32
+    pub surface_highest: u32
+    pub on_surface_variant: u32
+    pub outline: u32
+    pub outline_variant: u32
+    pub error: u32
+}
+
+/// Returns the active Euphonia palette from `Md3SchemeBuilder.kt`.
+pub fn palette_for(variant: ThemeVariant) -> Palette {
+    match variant {
+        .TealLime => Palette {
+            primary: 0xC9FB00u32,
+            on_primary: 0x01181Bu32,
+            primary_container: 0x063E45u32,
+            on_primary_container: 0xD6FF38u32,
+            secondary: 0x38E5B7u32,
+            tertiary: 0xA6FF38u32,
+            background: 0x01181Bu32,
+            on_background: 0xE4F8F8u32,
+            surface_lowest: 0x001214u32,
+            surface_low: 0x011E22u32,
+            surface: 0x02272Cu32,
+            surface_high: 0x04333Au32,
+            surface_highest: 0x073F47u32,
+            on_surface_variant: 0xA1CACEu32,
+            outline: 0x23656Eu32,
+            outline_variant: 0x0A444Cu32,
+            error: 0xFFB4ABu32,
+        }
+        .Dark => Palette {
+            primary: 0xC9FB00u32,
+            on_primary: 0x0C0C0Eu32,
+            primary_container: 0x232328u32,
+            on_primary_container: 0xD6FF38u32,
+            secondary: 0x38E5B7u32,
+            tertiary: 0xA6FF38u32,
+            background: 0x0C0C0Eu32,
+            on_background: 0xE4F8F8u32,
+            surface_lowest: 0x070709u32,
+            surface_low: 0x111113u32,
+            surface: 0x161619u32,
+            surface_high: 0x1C1C20u32,
+            surface_highest: 0x232328u32,
+            on_surface_variant: 0xA1CACEu32,
+            outline: 0x3A3A42u32,
+            outline_variant: 0x232328u32,
+            error: 0xFFB4ABu32,
+        }
+        .Amoled => Palette {
+            primary: 0xC9FB00u32,
+            on_primary: 0x000000u32,
+            primary_container: 0x141414u32,
+            on_primary_container: 0xD6FF38u32,
+            secondary: 0x38E5B7u32,
+            tertiary: 0xA6FF38u32,
+            background: 0x000000u32,
+            on_background: 0xE4F8F8u32,
+            surface_lowest: 0x000000u32,
+            surface_low: 0x070707u32,
+            surface: 0x0D0D0Du32,
+            surface_high: 0x141414u32,
+            surface_highest: 0x1A1A1Au32,
+            on_surface_variant: 0xA1CACEu32,
+            outline: 0x2A2A2Au32,
+            outline_variant: 0x1A1A1Au32,
+            error: 0xFFB4ABu32,
+        }
+    }
+}
+
+/// Converts a 0xRRGGBB integer + alpha byte (0..255) into a `ui.Color`.
+pub fn rgb(hex: u32) -> ui.Color {
+    rgba(hex, 255u8)
+}
+
+pub fn rgba(hex: u32, alpha: u8) -> ui.Color {
+    let r = ((hex >> 16u32) & 0xFFu32).to_u8()
+    let g = ((hex >> 8u32) & 0xFFu32).to_u8()
+    let b = (hex & 0xFFu32).to_u8()
+    ui.Color.srgb(r, g, b, alpha.to_f32() / 255.0)
+}

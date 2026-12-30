@@ -1,0 +1,8 @@
+.blood/
+build/
+*.apk
+*.idsig
+*.keystore
+*.jks
+*.o
+*.so

@@ -1,0 +1,80 @@
+/// Unit tests for Euphonia-blood domain models, theme palettes, and 15-band parametric EQ.
+namespace euphonia
+
+test "eq has 15 ISO bands and 12 curated presets" {
+    assert eq_band_freq_hz(0u64) == 25u32
+    assert eq_band_freq_hz(8u64) == 1000u32
+    assert eq_band_freq_hz(14u64) == 16000u32
+    assert eq_band_label(8u64) == "1K"
+    assert eq_band_label(14u64) == "16K"
+    assert eq_band_label(2u64) == "63"
+    assert eq_preset_count() == 12u64
+    assert eq_preset_name(0u64) == "Default"
+    assert eq_preset_name(1u64) == "Studio Master"
+    assert eq_preset_gains(1u64).len() == EQ_BAND_COUNT
+}
+
+test "flat preset produces 0 dB frequency response" {
+    let gains = eq_preset_gains(0u64)
+    let resp = total_response_db(gains.view_of(), 0.0, 48000.0, 1000.0)
+    assert std.f64.abs(resp) < 0.01
+}
+
+test "peaking biquad boosts center frequency accurately" {
+    let c = design_biquad(.Peaking, 1000.0, 6.0, 1.4, 48000.0)
+    let mag = biquad_magnitude(c, 48000.0, 1000.0)
+    let db = 20.0 * std.f64.log10(mag)
+    assert std.f64.abs(db - 6.0) < 0.2
+}
+
+test "biquad tick processes finite output and clamps denormals" {
+    let c = design_biquad(.LowShelf, 100.0, 3.0, 0.707, 48000.0)
+    let state = BiquadState.zero()
+    let y1 = biquad_tick_left(c, mut state, 0.5)
+    assert std.f64.is_finite(y1)
+    assert y1 != 0.0
+}
+
+test "duration formatting pads seconds" {
+    assert format_duration(0u32) == "0:00"
+    assert format_duration(65u32) == "1:05"
+    assert format_duration(248u32) == "4:08"
+}
+
+test "theme palettes match Euphonia brand tokens" {
+    let teal = palette_for(.TealLime)
+    assert teal.primary == 0xC9FB00u32
+    assert teal.background == 0x01181Bu32
+    let amoled = palette_for(.Amoled)
+    assert amoled.background == 0x000000u32
+    assert ThemeVariant.TealLime.next() == .Dark
+    assert ThemeVariant.Dark.next() == .Amoled
+    assert ThemeVariant.Amoled.next() == .TealLime
+}
+
+test "state reducer handles playback, presets, and clamping" {
+    let s = EuphoniaState.initial()
+    assert s.tracks.len() == 6u64
+    assert s.current_index == 0u64
+
+    apply_msg(mut s, .NextTrack)
+    assert s.current_index == 1u64
+    assert s.elapsed_sec == 0u32
+
+    apply_msg(mut s, .PrevTrack)
+    assert s.current_index == 0u64
+
+    apply_msg(mut s, .TogglePlay)
+    assert !s.playing
+
+    apply_msg(mut s, .SelectPreset(9u64))
+    assert s.preset_index == 9u64
+    assert s.eq_gains[0u64] == 5.0
+
+    apply_msg(mut s, .AdjustBand { index: 0u64, delta_tenth_db: 50 })
+    assert s.eq_gains[0u64] == EQ_MAX_GAIN_DB
+
+    apply_msg(mut s, .ResetEq)
+    assert s.preset_index == 0u64
+    assert s.eq_gains[0u64] == 0.0
+}
