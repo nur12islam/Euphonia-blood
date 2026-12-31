@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+}
+
+android {
+    namespace 'com.euphonia.blood'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.euphonia.blood'
+        minSdk 28
+        targetSdk 35
+        versionCode 3
+        versionName '0.3.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.resonance' }
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['java']
+        res.srcDirs = ['res']
+        jniLibs.srcDirs = ['../build/apk-root/lib']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    packaging { jniLibs { keepDebugSymbols += ['**/*.so'] } }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// JVM tests use the host build from tests/run-host.sh.
+tasks.withType(Test).configureEach {
+    inputs.files(fileTree("../build/host") { include "*.so" })
+    systemProperty 'java.library.path', file('../build/host').absolutePath
+}
+
+tasks.register('checkBloodLibraries') {
+    doLast {
+        ['core', 'jni'].each { suffix ->
+            if (!file("../build/apk-root/lib/arm64-v8a/libeuphonia_${suffix}.so").isFile()) {
+                throw new GradleException('Run bash android/build-apk.sh to compile Blood and JNI first.')
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('checkBloodLibraries') }

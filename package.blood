@@ -1,7 +1,7 @@
 /// Euphonia rebuilt in Blood — native Android music player, synced lyrics & 15-band parametric EQ.
 Package {
     name: "euphonia"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "euphonia.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
@@ -10,6 +10,8 @@ Package {
     ffi: Ffi {
         symbols: [
             "euphonia_dsp_response_db",
+            "resonance_prepare",
+            "resonance_process",
             "euphonia_dsp_custom_response_db",
             "euphonia_preset_count",
             "euphonia_band_count",

@@ -117,3 +117,39 @@ Java_com_euphonia_blood_BloodBridge_lrcActiveIndex(JNIEnv *env, jclass cls, jlon
     (*env)->ReleaseLongArrayElements(env, tsArr, elems, JNI_ABORT);
     return (jint)idx;
 }
+
+// The plan is immutable after publication. Delay state and PCM belong to
+// Media3's playback thread. Only non-overlapping direct buffers are passed.
+JNIEXPORT jboolean JNICALL
+Java_com_euphonia_blood_BloodBridge_prepare(
+    JNIEnv *env, jclass cls, jdoubleArray gains, jint rate, jboolean enabled, jobject plan
+) {
+    (void)cls;
+    if (!gains || !plan || (*env)->GetArrayLength(env, gains) != 15 ||
+        (*env)->GetDirectBufferCapacity(env, plan) != 188 * 8) return JNI_FALSE;
+    double *p = (*env)->GetDirectBufferAddress(env, plan);
+    if (!p) return JNI_FALSE;
+    double g[15];
+    (*env)->GetDoubleArrayRegion(env, gains, 0, 15, g);
+    if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
+    blood_thread_enter();
+    return resonance_prepare(g, 15, rate, enabled, p, 188) == 1;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_euphonia_blood_BloodBridge_process(
+    JNIEnv *env, jclass cls, jobject plan, jobject state, jobject pcm, jint bytes, jint channels
+) {
+    (void)cls;
+    if (!plan || !state || !pcm || channels < 1 || channels > 2 ||
+        bytes <= 0 || bytes % (2 * channels) != 0 ||
+        (*env)->GetDirectBufferCapacity(env, plan) != 188 * 8 ||
+        (*env)->GetDirectBufferCapacity(env, state) != 275 * 8 ||
+        (*env)->GetDirectBufferCapacity(env, pcm) < bytes) return JNI_FALSE;
+    const double *p = (*env)->GetDirectBufferAddress(env, plan);
+    double *s = (*env)->GetDirectBufferAddress(env, state);
+    int16_t *samples = (*env)->GetDirectBufferAddress(env, pcm);
+    if (!p || !s || !samples) return JNI_FALSE;
+    blood_thread_enter();
+    return resonance_process(p, 188, s, 275, samples, (size_t)bytes / 2, (uint64_t)channels) == 1;
+}

@@ -11,9 +11,16 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
-import android.media.audiofx.Equalizer;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -56,11 +63,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Euphonia-blood v0.2.0 — Real Android music player powered by Blood (libeuphonia_core.so).
+ * Euphonia-blood v0.3.0 — Real Android music player powered by Blood (libeuphonia_core.so).
  *
  * - Themes & palettes: driven natively from Blood's theme.blood (Teal Lime / Dark / AMOLED)
  * - 15-band Parametric EQ & curve: computed natively by Blood's RBJ biquad DSP engine (dsp.blood)
- *   and applied live to MediaPlayer's audio session via Android Equalizer AudioEffect
+ *   and applied to decoded PCM before Media3 sends it to the audio output
  * - Synced Lyrics: live LRCLIB fetch parsed & synchronized natively by Blood (lyrics.blood)
  * - Music Search & Streaming: live iTunes Search API + playable audio streams
  * - Local Music: scans device audio files via MediaStore (MP3/FLAC/M4A/WAV/OGG)
@@ -145,12 +152,18 @@ public final class MainActivity extends Activity {
     }
 
     // Core state
-    private int activeTab = TAB_HOME;
+    private int activeTab = TAB_EQ;
     private int themeIdx = 0; // 0 = Teal Lime, 1 = Dark, 2 = AMOLED
     private int presetIdx = 1; // Studio Master
     private boolean eqEnabled = true;
     private final double[] eqGains = new double[15];
-    private double preampDb = -1.5;
+    private boolean custom;
+    private ResonanceProcessor.Plan plan;
+    private ResonanceProcessor processor;
+    private TextView eqStatus, eqTitle, selectedPreset, customChip;
+    private final Runnable persistEdits = this::saveEq;
+    private final SeekBar[] sliders = new SeekBar[15];
+    private final TextView[] gainLabels = new TextView[15];
 
     private final List<TrackItem> queue = new ArrayList<>();
     private final List<TrackItem> searchResults = new ArrayList<>();
@@ -171,8 +184,7 @@ public final class MainActivity extends Activity {
     private Bitmap currentArtwork = null;
 
     // Android playback & threading
-    private MediaPlayer mediaPlayer;
-    private Equalizer hwEqualizer;
+    private ExoPlayer mediaPlayer;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService ioPool = Executors.newFixedThreadPool(3);
     private final Random random = new Random();
@@ -213,7 +225,9 @@ public final class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         themeIdx = prefs.getInt(KEY_THEME, 0);
         presetIdx = prefs.getInt(KEY_PRESET, 1);
-        loadPresetGains(presetIdx);
+        eqEnabled = prefs.getBoolean("eq_enabled", true);
+        if (prefs.getBoolean("eq_custom", false)) restoreCustom();
+        else loadPresetGains(presetIdx);
         loadLikedTracks(prefs);
         loadThemeFromBlood();
 
@@ -228,6 +242,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        saveEq();
         super.onDestroy();
         mainHandler.removeCallbacksAndMessages(null);
         releasePlayer();
@@ -251,48 +266,71 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < 15; i++) {
             eqGains[i] = BloodBridge.presetGainDb(preset, i);
         }
-        preampDb = (preset == 0) ? 0.0 : -1.5;
-        applyHardwareEq();
+        custom = false;
+        publishEq();
     }
 
-    private void applyHardwareEq() {
-        if (hwEqualizer == null) return;
-        try {
-            hwEqualizer.setEnabled(eqEnabled);
-            short numBands = hwEqualizer.getNumberOfBands();
-            short[] range = hwEqualizer.getBandLevelRange();
-            short minMb = range[0];
-            short maxMb = range[1];
-            for (short b = 0; b < numBands; b++) {
-                int centerHz = hwEqualizer.getCenterFreq(b) / 1000;
-                double bloodDb = BloodBridge.customResponseDb(eqGains, preampDb, 48000.0, Math.max(25.0, centerHz));
-                int targetMb = (int) Math.round(bloodDb * 100.0);
-                if (targetMb < minMb) targetMb = minMb;
-                if (targetMb > maxMb) targetMb = maxMb;
-                hwEqualizer.setBandLevel(b, (short) targetMb);
-            }
-        } catch (Exception ignored) {}
+    private String tuningName() {
+        return custom ? "My preset" : BloodBridge.PRESET_NAMES[presetIdx];
     }
 
-    private void attachHardwareEq(int audioSessionId) {
-        releaseHardwareEq();
-        try {
-            hwEqualizer = new Equalizer(0, audioSessionId);
-            applyHardwareEq();
-        } catch (Exception ignored) {
-            hwEqualizer = null;
+    private void restoreCustom() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        for (int i = 0; i < 15; i++) eqGains[i] = prefs.getInt("band_" + i, 0) / 10.0;
+        custom = true;
+        publishEq();
+    }
+
+    private void saveEq() {
+        mainHandler.removeCallbacks(persistEdits);
+        SharedPreferences.Editor edit = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putInt(KEY_PRESET, presetIdx).putBoolean("eq_enabled", eqEnabled)
+            .putBoolean("eq_custom", custom);
+        if (custom) {
+            edit.putBoolean("has_custom", true);
+            for (int i = 0; i < 15; i++) edit.putInt("band_" + i, (int)Math.round(eqGains[i] * 10));
         }
+        edit.apply();
     }
 
-    private void releaseHardwareEq() {
-        if (hwEqualizer != null) {
-            try { hwEqualizer.release(); } catch (Exception ignored) {}
-            hwEqualizer = null;
+    private void publishEq() {
+        ResonanceProcessor.Plan playing = processor == null ? null : processor.active;
+        int rate = playing == null ? 48000 : playing.rate;
+        plan = new ResonanceProcessor.Plan(eqGains, eqEnabled, rate);
+        if (processor != null) processor.publish(plan);
+        updateLab();
+    }
+
+    private void updateLab() {
+        if (eqCurveView == null) return;
+        eqCurveView.updateState(plan, colPrimary, colSecondary, colSurface);
+        if (!tuningName().contentEquals(eqTitle.getText())) eqTitle.setText(tuningName());
+        String signal = (processor == null || processor.active == null) ? "Preview" :
+            (processor.channels == 1 ? "Mono" : "Stereo");
+        String label = processor != null && processor.unsupported ? "Bypassed · unsupported PCM format" :
+            String.format(Locale.US, "%s  ·  %.1f kHz  ·  Auto gain %+.1f dB", signal, plan.rate / 1000.0, plan.preamp());
+        if (!label.contentEquals(eqStatus.getText())) eqStatus.setText(label);
+    }
+
+    private void editBand(int band, int value) {
+        if (!custom) {
+            selectedPreset.setBackground(roundRect(colSurfaceHigh, colBorder, 1, 18));
+            selectedPreset.setTextColor(colText);
+            customChip.setVisibility(View.VISIBLE);
+            customChip.setBackground(roundRect(colPrimary, colBorder, 0, 18));
+            customChip.setTextColor(colBg);
         }
+        custom = true;
+        eqGains[band] = (value - 80) / 10.0;
+        sliders[band].setProgress(value);
+        gainLabels[band].setText(String.format(Locale.US, "%+.1f dB", eqGains[band]));
+        publishEq();
+        mainHandler.removeCallbacks(persistEdits);
+        mainHandler.postDelayed(persistEdits, 160);
     }
 
     private void releasePlayer() {
-        releaseHardwareEq();
+        processor = null;
         if (mediaPlayer != null) {
             try { mediaPlayer.stop(); } catch (Exception ignored) {}
             try { mediaPlayer.release(); } catch (Exception ignored) {}
@@ -311,6 +349,7 @@ public final class MainActivity extends Activity {
             queue.clear();
             queue.addAll(sourceList);
         }
+        releasePlayer();
         currentIndex = index;
         currentTrack = track;
         currentArtwork = null;
@@ -320,47 +359,48 @@ public final class MainActivity extends Activity {
         updateMiniPlayer();
         if (activeTab == TAB_HOME) renderTab();
 
-        releasePlayer();
-        mediaPlayer = new MediaPlayer();
-        mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build());
-        mediaPlayer.setOnPreparedListener(mp -> {
-            isBuffering = false;
-            isPlaying = true;
-            attachHardwareEq(mp.getAudioSessionId());
-            mp.start();
-            updateMiniPlayer();
-            if (activeTab == TAB_HOME) renderTab();
-        });
-        mediaPlayer.setOnCompletionListener(mp -> {
-            if (repeatMode == 2) {
-                mp.seekTo(0);
-                mp.start();
-            } else {
-                skipNext();
+        ResonanceProcessor fx = new ResonanceProcessor(plan);
+        processor = fx;
+        DefaultRenderersFactory factory = new DefaultRenderersFactory(this) {
+            @Override protected AudioSink buildAudioSink(android.content.Context context,
+                    boolean floatOutput, boolean playbackParams) {
+                return new DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setAudioProcessors(new AudioProcessor[]{fx}).build();
+            }
+        };
+        ExoPlayer player = new ExoPlayer.Builder(this, factory).build();
+        mediaPlayer = player;
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
+        player.setHandleAudioBecomingNoisy(true);
+        player.addListener(new Player.Listener() {
+            @Override public void onEvents(Player source, Player.Events events) {
+                if (mediaPlayer != player) return;
+                isBuffering = source.getPlaybackState() == Player.STATE_BUFFERING;
+                isPlaying = source.isPlaying();
+                updateMiniPlayer();
+                if (heroPlayBtnTv != null) heroPlayBtnTv.setText(isPlaying ? "Pause" : "Play");
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+                        && source.getPlaybackState() == Player.STATE_ENDED) {
+                    if (repeatMode == 2) {
+                        player.seekTo(0);
+                        player.play();
+                    } else {
+                        mainHandler.post(() -> { if (mediaPlayer == player) skipNext(); });
+                    }
+                }
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                if (mediaPlayer != player) return;
+                Toast.makeText(MainActivity.this, "Playback error · " + error.getErrorCodeName(),
+                    Toast.LENGTH_SHORT).show();
             }
         });
-        mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-            isBuffering = false;
-            isPlaying = false;
-            Toast.makeText(this, "Playback error (" + what + ")", Toast.LENGTH_SHORT).show();
-            updateMiniPlayer();
-            return true;
-        });
-
-        try {
-            if (track.local) {
-                mediaPlayer.setDataSource(this, Uri.parse(track.streamUrl));
-            } else {
-                mediaPlayer.setDataSource(track.streamUrl);
-            }
-            mediaPlayer.prepareAsync();
-        } catch (Exception e) {
-            isBuffering = false;
-            Toast.makeText(this, "Could not start stream: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(track.streamUrl)));
+        player.prepare();
+        player.play();
+        updateLab();
 
         fetchArtwork(track);
         fetchLyrics(track);
@@ -375,17 +415,11 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        try {
-            if (mediaPlayer.isPlaying()) {
-                mediaPlayer.pause();
-                isPlaying = false;
-            } else {
-                mediaPlayer.start();
-                isPlaying = true;
-            }
-        } catch (Exception ignored) {}
-        updateMiniPlayer();
-        if (heroPlayBtnTv != null) heroPlayBtnTv.setText(isPlaying ? "Pause" : "Play");
+        if (mediaPlayer.getPlayerError() != null) {
+            mediaPlayer.prepare();
+            mediaPlayer.play();
+        } else if (mediaPlayer.getPlayWhenReady()) mediaPlayer.pause();
+        else mediaPlayer.play();
     }
 
     private void skipNext() {
@@ -463,7 +497,7 @@ public final class MainActivity extends Activity {
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(12000);
-        conn.setRequestProperty("User-Agent", "Euphonia-blood/0.2.0");
+        conn.setRequestProperty("User-Agent", "Euphonia-blood/0.3.0");
         int code = conn.getResponseCode();
         if (code < 200 || code >= 300) {
             conn.disconnect();
@@ -745,6 +779,7 @@ public final class MainActivity extends Activity {
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setBackgroundColor(colBg);
+        rootLayout.setFitsSystemWindows(true);
 
         // Header
         headerLayout = new LinearLayout(this);
@@ -758,7 +793,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         brand.setLayoutParams(brandLp);
         brand.addView(text("EUPHONIA", 19f, colPrimary, true));
-        brand.addView(text("Blood 0.0.28 · 15-Band DSP · LRCLIB", 11f, colMuted, false));
+        brand.addView(text("RESONANCE   /   0.3.0", 11f, colMuted, false));
         headerLayout.addView(brand);
 
         TextView themeBtn = pillButton(BloodBridge.THEME_NAMES[themeIdx], false, v -> {
@@ -828,7 +863,7 @@ public final class MainActivity extends Activity {
 
     private void renderBottomNav() {
         bottomNavLayout.removeAllViews();
-        String[] labels = {"Home", "Search", "Lyrics", "EQ", "Library"};
+        String[] labels = {"Home", "Search", "Lyrics", "Lab", "Library"};
         for (int i = 0; i < labels.length; i++) {
             final int tab = i;
             TextView btn = pillButton(labels[i], activeTab == tab, v -> {
@@ -837,6 +872,8 @@ public final class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
             lp.setMargins(dp(3), 0, dp(3), 0);
+            btn.setPadding(0, 0, 0, 0);
+            btn.setSingleLine(true);
             bottomNavLayout.addView(btn, lp);
         }
     }
@@ -853,8 +890,15 @@ public final class MainActivity extends Activity {
     private void updatePlaybackTick() {
         if (mediaPlayer == null) return;
         try {
-            int pos = mediaPlayer.getCurrentPosition();
-            int dur = mediaPlayer.getDuration();
+            ResonanceProcessor.Plan playing = processor.active;
+            if (playing != null && playing.rate != plan.rate) {
+                plan = new ResonanceProcessor.Plan(eqGains, eqEnabled, playing.rate);
+                processor.publish(plan);
+            }
+            if (eqCurveView != null) updateLab();
+            int pos = (int)mediaPlayer.getCurrentPosition();
+            long duration = mediaPlayer.getDuration();
+            int dur = duration == C.TIME_UNSET ? 0 : (int)duration;
             if (heroSeekBar != null && dur > 0) {
                 heroSeekBar.setMax(dur);
                 heroSeekBar.setProgress(pos);
@@ -896,6 +940,9 @@ public final class MainActivity extends Activity {
         heroPlayBtnTv = null;
         heroArtIv = null;
         eqCurveView = null;
+        eqStatus = eqTitle = selectedPreset = customChip = null;
+        java.util.Arrays.fill(sliders, null);
+        java.util.Arrays.fill(gainLabels, null);
         lyricsScroll = null;
         lyricLineViews.clear();
 
@@ -971,8 +1018,8 @@ public final class MainActivity extends Activity {
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        String badge = currentTrack != null ? currentTrack.formatLabel : "Hi-Res Ready";
-        info.addView(text(badge + " · EQ: " + (eqEnabled ? BloodBridge.PRESET_NAMES[presetIdx] : "Off"), 11f, colSecondary, true));
+        String badge = currentTrack != null ? currentTrack.formatLabel : "PCM16";
+        info.addView(text(badge + " · EQ: " + (eqEnabled ? tuningName() : "Off"), 11f, colSecondary, true));
         TextView nowTitle = text(currentTrack != null ? currentTrack.title : "Welcome to Euphonia", 19f, colText, true);
         nowTitle.setMaxLines(2);
         nowTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -1163,27 +1210,33 @@ public final class MainActivity extends Activity {
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        info.addView(text("15-Band Parametric EQ", 17f, colText, true));
-        info.addView(text("Blood RBJ biquad DSP · " + BloodBridge.PRESET_NAMES[presetIdx], 11.5f, colSecondary, false));
+        info.addView(text("Audio Lab", 23f, colText, true));
+        eqTitle = text(tuningName(), 13f, colSecondary, true);
+        info.addView(eqTitle);
         hdr.addView(info);
-
-        hdr.addView(pillButton(eqEnabled ? "ON" : "OFF", eqEnabled, v -> {
-            eqEnabled = !eqEnabled;
-            applyHardwareEq();
+        hdr.addView(pillButton("A · Dry", !eqEnabled, v -> {
+            eqEnabled = false;
+            publishEq();
+            saveEq();
             renderTab();
         }));
         hdr.addView(spacerW(6));
-        hdr.addView(pillButton("Reset", false, v -> {
-            presetIdx = 0;
-            loadPresetGains(0);
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(KEY_PRESET, 0).apply();
+        hdr.addView(pillButton("B · EQ", eqEnabled, v -> {
+            eqEnabled = true;
+            publishEq();
+            saveEq();
             renderTab();
         }));
         col.addView(hdr);
-
-        // Live Blood frequency-response curve
+        eqStatus = text("", 12f, colMuted, false);
+        eqStatus.setPadding(0, dp(12), 0, 0);
+        col.addView(eqStatus);
         eqCurveView = new EqCurveView(this);
-        eqCurveView.updateState(eqGains, preampDb, eqEnabled, colPrimary, colSecondary, colSurface);
+        eqCurveView.setBandEditor((index, delta) -> {
+            int next = Math.max(0, Math.min(160, sliders[index].getProgress() + delta));
+            editBand(index, next);
+        });
+        updateLab();
         LinearLayout.LayoutParams cvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(168));
         cvLp.topMargin = dp(12);
         cvLp.bottomMargin = dp(12);
@@ -1194,24 +1247,39 @@ public final class MainActivity extends Activity {
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout prow = new LinearLayout(this);
         prow.setOrientation(LinearLayout.HORIZONTAL);
+        customChip = pillButton("My preset", custom, v -> {
+            if (custom) return;
+            restoreCustom();
+            saveEq();
+            renderTab();
+        });
+        if (!custom && !getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean("has_custom", false)) {
+            customChip.setVisibility(View.GONE);
+        }
+        LinearLayout.LayoutParams customLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        customLp.rightMargin = dp(8);
+        prow.addView(customChip, customLp);
         int pcount = BloodBridge.presetCount();
         for (int p = 0; p < pcount; p++) {
             final int pi = p;
             String pname = (p < BloodBridge.PRESET_NAMES.length) ? BloodBridge.PRESET_NAMES[p] : ("Preset " + p);
-            TextView chip = pillButton(pname, presetIdx == p, v -> {
+            TextView chip = pillButton(pname, !custom && presetIdx == p, v -> {
+                if (custom) saveEq();
                 presetIdx = pi;
                 loadPresetGains(pi);
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putInt(KEY_PRESET, pi).apply();
+                saveEq();
                 renderTab();
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.rightMargin = dp(8);
+            if (presetIdx == p) selectedPreset = chip;
             prow.addView(chip, clp);
         }
         hsv.addView(prow);
         col.addView(hsv);
 
-        TextView bandsHdr = text("ISO 2/3-OCTAVE BANDS (±8 dB)", 11.5f, colMuted, true);
+        TextView bandsHdr = text("15 BANDS    /    ±8 dB    ·    Edits save to My preset", 11.5f, colMuted, true);
         bandsHdr.setPadding(dp(2), dp(14), dp(2), dp(6));
         col.addView(bandsHdr);
 
@@ -1235,19 +1303,16 @@ public final class MainActivity extends Activity {
             dbTv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
 
             SeekBar sb = new SeekBar(this);
+            sliders[i] = sb;
+            gainLabels[i] = dbTv;
+            sb.setContentDescription(hz + " Hz gain");
             sb.setMax(160); // -8.0 .. +8.0 in 0.1 dB steps
             sb.setProgress((int) Math.round((eqGains[i] + 8.0) * 10.0));
             sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                     if (!fromUser) return;
-                    double raw = (p - 80) * 0.1;
-                    eqGains[band] = BloodBridge.clampGainDb(raw);
-                    dbTv.setText(String.format(Locale.US, "%+.1f dB", eqGains[band]));
-                    if (eqCurveView != null) {
-                        eqCurveView.updateState(eqGains, preampDb, eqEnabled, colPrimary, colSecondary, colSurface);
-                    }
-                    applyHardwareEq();
+                    editBand(band, p);
                 }
                 @Override public void onStartTrackingTouch(SeekBar s) {}
                 @Override public void onStopTrackingTouch(SeekBar s) {}

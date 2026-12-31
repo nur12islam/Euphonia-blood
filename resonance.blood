@@ -1,0 +1,118 @@
+/// Resonance PCM16 processor. All memory belongs to the caller.
+/// Plan: 15 normalized biquads, linear preamp, 97 curve samples and 15 band dots.
+/// State: two 136-double banks (coefficients + gain + 60 delay values),
+/// followed by fade frames remaining, linked limiter gain and initialized flag.
+namespace euphonia
+
+priv fn response_at(plan: [f64], rate: f64, hz: f64) -> f64 {
+    let mag = 1.0
+    for i in 0..15u64 {
+        let j = i * 5u64
+        if plan[j + 1] == 0.0 && plan[j] == 1.0 { continue }
+        let c = BiquadCoeffs {
+            b0: plan[j], b1: plan[j + 1], b2: plan[j + 2],
+            a1: plan[j + 3], a2: plan[j + 4],
+        }
+        mag = mag * biquad_magnitude(c, rate, hz)
+    }
+    20.0 * std.f64.log10(std.num.max<f64>(mag, 1.0e-12))
+}
+
+@export("resonance_prepare")
+pub fn resonance_prepare(gains: [f64], rate: f64, enabled: i32, mut plan: [f64]) -> i32 {
+    if gains.len() != 15 || plan.len() != 188 || !std.f64.is_finite(rate) || rate < 8000.0 || rate > 384000.0 { return 0 }
+    for i in 0..15u64 {
+        if !std.f64.is_finite(gains[i]) { return 0 }
+        let c = if enabled == 0 || std.f64.abs(gains[i]) < 0.001 {
+            BiquadCoeffs.identity()
+        } else {
+            design_biquad(.Peaking, eq_band_freq_hz(i).to_f64(), clamp_eq_gain(gains[i]), 1.4, rate)
+        }
+        let j = i * 5u64
+        plan[j] = c.b0
+        plan[j + 1] = c.b1
+        plan[j + 2] = c.b2
+        plan[j + 3] = c.a1
+        plan[j + 4] = c.a2
+    }
+    let peak = 0.0
+    let ceiling = std.num.min<f64>(20000.0, rate * 0.49)
+    for k in 0..112u64 {
+        let hz = if k < 97 {
+            20.0 * std.f64.pow(ceiling / 20.0, k.to_f64() / 96.0)
+        } else {
+            eq_band_freq_hz(k - 97).to_f64()
+        }
+        let db = if hz <= rate * 0.49 { response_at(plan, rate, hz) } else { 0.0 }
+        plan[76 + k] = db
+        peak = std.num.max<f64>(peak, db)
+    }
+    plan[75] = db_to_linear(-peak)
+    for k in 76u64..188u64 { plan[k] = plan[k] - peak }
+    1
+}
+
+priv fn filter_sample(mut s: [f64], base: u64, ch: u64, input: f64) -> f64 {
+    let x = input * s[base + 75]
+    for i in 0..15u64 {
+        let j = base + 5 * i
+        if s[j] == 1.0 && s[j + 1] == 0.0 { continue }
+        let z = base + 76 + 4 * i + ch * 2
+        let y = x * s[j] + s[z]
+        s[z] = x * s[j + 1] - y * s[j + 3] + s[z + 1]
+        s[z + 1] = x * s[j + 2] - y * s[j + 4]
+        x = y
+    }
+    x
+}
+
+priv fn pcm16(x: f64) -> i16 {
+    let v = std.num.clamp<f64>(x, -32768.0, 32767.0)
+    std.f64.round(v).to_i16()
+}
+
+/// Crossfade for 256 frames on parameter changes. Coalesce rapid changes
+/// while the previous transition is in flight. No heap work in the audio loop.
+@export("resonance_process")
+pub fn resonance_process(plan: [f64], mut s: [f64], mut pcm: [i16], channels: u64) -> i32 {
+    if plan.len() != 188 || s.len() != 275 || channels < 1 || channels > 2 { return 0 }
+    if pcm.len() % channels != 0 { return 0 }
+    if s[274] == 0.0 {
+        for i in 0..76u64 { s[i] = plan[i] }
+        s[273] = 1.0
+        s[274] = 1.0
+    } else if s[272] == 0.0 {
+        for i in 0..76u64 {
+            if s[i] != plan[i] {
+                for k in 0..76u64 { s[136 + k] = plan[k] }
+                for k in 212u64..272u64 { s[k] = 0.0 }
+                s[272] = 256.0
+                break
+            }
+        }
+    }
+    for frame in 0..(pcm.len() / channels) {
+        let j = frame * channels
+        let a = pcm[j].to_f64()
+        let b = if channels == 2 { pcm[j + 1].to_f64() } else { 0.0 }
+        let left = filter_sample(mut s, 0, 0, a)
+        let right = if channels == 2 { filter_sample(mut s, 0, 1, b) } else { 0.0 }
+        if s[272] > 0.0 {
+            s[272] = s[272] - 1.0
+            let mix = 1.0 - s[272] / 256.0
+            left = left + (filter_sample(mut s, 136, 0, a) - left) * mix
+            if channels == 2 { right = right + (filter_sample(mut s, 136, 1, b) - right) * mix }
+            if s[272] == 0.0 {
+                for k in 0..136u64 { s[k] = s[136 + k] }
+                s[273] = 1.0
+            }
+        }
+        // Limit both channels together to preserve the stereo image.
+        let peak = std.num.max<f64>(std.f64.abs(left), std.f64.abs(right))
+        let gain = if peak > 32768.0 { 32767.0 / peak } else { 1.0 }
+        s[273] = std.num.min<f64>(gain, s[273] + 0.0005)
+        pcm[j] = pcm16(left * s[273])
+        if channels == 2 { pcm[j + 1] = pcm16(right * s[273]) }
+    }
+    1
+}

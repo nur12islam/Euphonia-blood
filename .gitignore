@@ -6,3 +6,6 @@ build/
 *.jks
 *.o
 *.so
+
+.gradle/
+local.properties

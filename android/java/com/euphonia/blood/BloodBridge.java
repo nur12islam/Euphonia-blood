@@ -1,4 +1,5 @@
 package com.euphonia.blood;
+import java.nio.ByteBuffer;
 
 /**
  * Direct JNI gateway into the native Blood engine (libeuphonia_core.so).
@@ -32,6 +33,9 @@ public final class BloodBridge {
         "AMOLED"
     };
 
+    static native boolean prepare(double[] gains, int rate, boolean enabled, ByteBuffer plan);
+    static native boolean process(ByteBuffer plan, ByteBuffer state, ByteBuffer pcm, int bytes, int channels);
+
     public static native int themePrimary(int variant);
     public static native int themeBackground(int variant);
     public static native int themeSurface(int variant);
@@ -50,7 +54,7 @@ public final class BloodBridge {
     public static native int lrcActiveIndex(long[] timestampsMs, long positionMs);
 
     public static String bandLabel(int hz) {
-        if (hz >= 1000) return (hz / 1000) + "K";
+        if (hz >= 1000) return (hz % 1000 == 0 ? String.valueOf(hz / 1000) : String.valueOf(hz / 1000.0)) + "k";
         return String.valueOf(hz);
     }
 

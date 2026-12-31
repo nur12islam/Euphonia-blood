@@ -1,141 +1,125 @@
 package com.euphonia.blood;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Shader;
+import android.graphics.*;
+import android.view.MotionEvent;
 import android.view.View;
 
-/**
- * Renders the live 15-band parametric EQ frequency-response curve computed
- * directly by Blood's native RBJ biquad DSP engine (BloodBridge.customResponseDb).
- */
+/** Displays the exact compensated filter plan. No JNI during drawing. */
 public final class EqCurveView extends View {
-    private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint zeroPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path curvePath = new Path();
-    private final Path fillPath = new Path();
-
-    private double[] gainsDb = new double[15];
-    private double preampDb = 0.0;
-    private boolean eqEnabled = true;
-    private int primaryColor = 0xFFC9FB00;
-    private int secondaryColor = 0xFF38E5B7;
-    private int bgColor = 0xFF011E22;
+    interface BandEditor { void change(int band, int tenths); }
+    private BandEditor editor;
+    private final float dp = getResources().getDisplayMetrics().density;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path curve = new Path();
+    private final int[] bands = new int[15];
+    private final int[] labels = {32, 125, 500, 2000, 8000, 16000};
+    private ResonanceProcessor.Plan plan;
+    private int primary, secondary;
+    private int drag = -1;
+    private float lastY;
+    private double maxHz;
+    private float floor;
 
     public EqCurveView(Context context) {
         super(context);
-        gridPaint.setColor(0x33A1CACE);
-        gridPaint.setStrokeWidth(2f);
-        zeroPaint.setColor(0x66A1CACE);
-        zeroPaint.setStrokeWidth(2.5f);
-        linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(5f);
-        linePaint.setStrokeCap(Paint.Cap.ROUND);
-        linePaint.setStrokeJoin(Paint.Join.ROUND);
-        fillPaint.setStyle(Paint.Style.FILL);
-        dotPaint.setStyle(Paint.Style.FILL);
-        labelPaint.setColor(0xBBA1CACE);
-        labelPaint.setTextSize(24f);
-        labelPaint.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i < bands.length; i++) bands[i] = BloodBridge.bandFreqHz(i);
+        setContentDescription("Frequency response. Drag a band vertically or use the sliders below.");
     }
 
-    public void updateState(double[] gains, double preamp, boolean enabled, int primary, int secondary, int bg) {
-        if (gains != null && gains.length == 15) {
-            System.arraycopy(gains, 0, this.gainsDb, 0, 15);
+    void setBandEditor(BandEditor value) { editor = value; }
+
+    void updateState(ResonanceProcessor.Plan next, int accent, int highlight, int bg) {
+        if (plan == next) return;
+        plan = next;
+        primary = next.enabled ? accent : 0xff89999c;
+        secondary = next.enabled ? highlight : 0xff89999c;
+        maxHz = Math.min(20000, plan.rate * 0.49);
+        floor = -12;
+        for (int i = 0; i < 112; i++) {
+            floor = Math.min(floor, (float)Math.floor(plan.point(i) / 6) * 6);
         }
-        this.preampDb = preamp;
-        this.eqEnabled = enabled;
-        this.primaryColor = primary;
-        this.secondaryColor = secondary;
-        this.bgColor = bg;
+        setBackgroundColor(bg);
         invalidate();
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        float w = getWidth();
-        float h = getHeight();
-        if (w <= 0 || h <= 0) return;
+    private float x(double hz) {
+        return 18 * dp + (getWidth() - 36 * dp) * (float)(Math.log(hz / 20) / Math.log(maxHz / 20));
+    }
 
-        float padX = 28f;
-        float padTop = 24f;
-        float padBot = 36f;
-        float plotW = w - padX * 2f;
-        float plotH = h - padTop - padBot;
-        float midY = padTop + plotH * 0.5f;
+    private float y(double db) {
+        return 18 * dp + (getHeight() - 46 * dp) * (float)(db / floor);
+    }
 
-        canvas.drawColor(bgColor);
-
-        // Horizontal dB guide lines (+8, +4, 0, -4, -8)
-        for (int db = -8; db <= 8; db += 4) {
-            float y = midY - (db / 10f) * (plotH * 0.5f);
-            canvas.drawLine(padX, y, w - padX, y, db == 0 ? zeroPaint : gridPaint);
-        }
-
-        // Compute curve points from Blood RBJ biquad engine on log-frequency axis (20 Hz -> 20 kHz)
-        int steps = 96;
-        double minLog = Math.log10(20.0);
-        double maxLog = Math.log10(20000.0);
-        curvePath.reset();
-        fillPath.reset();
-
-        for (int i = 0; i <= steps; i++) {
-            float t = (float) i / steps;
-            double freq = Math.pow(10.0, minLog + (maxLog - minLog) * t);
-            double db = eqEnabled ? BloodBridge.customResponseDb(gainsDb, preampDb, 48000.0, freq) : 0.0;
-            if (db > 10.0) db = 10.0;
-            if (db < -10.0) db = -10.0;
-            float x = padX + plotW * t;
-            float y = midY - (float) (db / 10.0) * (plotH * 0.5f);
-            if (i == 0) {
-                curvePath.moveTo(x, y);
-                fillPath.moveTo(x, midY);
-                fillPath.lineTo(x, y);
-            } else {
-                curvePath.lineTo(x, y);
-                fillPath.lineTo(x, y);
-            }
-        }
-        fillPath.lineTo(padX + plotW, midY);
-        fillPath.close();
-
-        int strokeColor = eqEnabled ? primaryColor : 0xFF557075;
-        int gradTop = (strokeColor & 0x00FFFFFF) | 0x66000000;
-        int gradBot = (secondaryColor & 0x00FFFFFF) | 0x08000000;
-        fillPaint.setShader(new LinearGradient(0, padTop, 0, padTop + plotH, gradTop, gradBot, Shader.TileMode.CLAMP));
-        canvas.drawPath(fillPath, fillPaint);
-
-        linePaint.setColor(strokeColor);
-        canvas.drawPath(curvePath, linePaint);
-
-        // Draw key frequency axis labels
-        int[] labels = {32, 125, 500, 2000, 8000, 16000};
+    @Override protected void onDraw(Canvas canvas) {
+        if (plan == null) return;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTextSize(10 * dp);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setStrokeWidth(dp);
+        paint.setColor(0x999bb9ba);
         for (int hz : labels) {
-            float t = (float) ((Math.log10(hz) - minLog) / (maxLog - minLog));
-            float x = padX + plotW * t;
-            canvas.drawLine(x, padTop, x, padTop + plotH, gridPaint);
-            canvas.drawText(BloodBridge.bandLabel(hz), x, h - 10f, labelPaint);
+            if (hz <= maxHz) canvas.drawText(BloodBridge.bandLabel(hz), x(hz), getHeight() - 8 * dp, paint);
         }
+        paint.setColor(0x338abac2);
+        for (int i = 0; i <= 4; i++) {
+            float h = y(floor * i / 4);
+            canvas.drawLine(x(20), h, x(maxHz), h, paint);
+        }
+        for (int hz : bands) if (hz <= maxHz) canvas.drawLine(x(hz), y(0), x(hz), y(floor), paint);
+        curve.reset();
+        curve.moveTo(x(20), y(plan.point(0)));
+        for (int i = 1; i <= 96; i++) {
+            curve.lineTo(x(20) + (x(maxHz) - x(20)) * i / 96, y(plan.point(i)));
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp * 2);
+        paint.setColor(primary);
+        canvas.drawPath(curve, paint);
+        curve.lineTo(x(maxHz), y(floor));
+        curve.lineTo(x(20), y(floor));
+        curve.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(new LinearGradient(0, y(0), 0, y(floor),
+            (primary & 0xffffff) | 0x48000000, primary & 0xffffff, Shader.TileMode.CLAMP));
+        canvas.drawPath(curve, paint);
+        paint.setShader(null);
+        paint.setColor(secondary);
+        for (int i = 0; i < bands.length; i++) {
+            if (bands[i] <= maxHz) canvas.drawCircle(x(bands[i]), y(plan.point(97 + i)), dp * (i == drag ? 6 : 3), paint);
+        }
+    }
 
-        // Draw 15 ISO band dots
-        dotPaint.setColor(eqEnabled ? secondaryColor : 0xFF557075);
-        for (int i = 0; i < 15; i++) {
-            int hz = BloodBridge.bandFreqHz(i);
-            float t = (float) ((Math.log10(hz) - minLog) / (maxLog - minLog));
-            float x = padX + plotW * t;
-            double db = eqEnabled ? BloodBridge.customResponseDb(gainsDb, preampDb, 48000.0, hz) : 0.0;
-            if (db > 10.0) db = 10.0;
-            if (db < -10.0) db = -10.0;
-            float y = midY - (float) (db / 10.0) * (plotH * 0.5f);
-            canvas.drawCircle(x, y, 5.5f, dotPaint);
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (plan == null || !plan.enabled || editor == null) return false;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                float nearest = dp * 22;
+                for (int i = 0; i < bands.length; i++) {
+                    if (bands[i] > maxHz) continue;
+                    float d = (float)Math.hypot(event.getX() - x(bands[i]), event.getY() - y(plan.point(97 + i)));
+                    if (d < nearest) { nearest = d; drag = i; }
+                }
+                if (drag == -1) return false;
+                lastY = event.getY();
+                getParent().requestDisallowInterceptTouchEvent(true);
+                invalidate();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (drag < 0) return false;
+                int change = Math.round((lastY - event.getY()) / dp);
+                if (change != 0) {
+                    editor.change(drag, change);
+                    lastY -= change * dp;
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                drag = -1;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                invalidate();
+                return true;
+            default: return true;
         }
     }
 }
