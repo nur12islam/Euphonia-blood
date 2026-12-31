@@ -1,6 +1,12 @@
 # Euphonia Resonance 0.3.0
 
-An experimental Android player with a 15-band software EQ written in [Blood](https://github.com/anomalyco/blood). Resonance installs as `com.euphonia.blood.resonance` alongside [Euphonia](https://github.com/nur12islam/Euphonia) and earlier Blood builds. It has its own library and settings. The APK under `releases/` is the older 0.2 preview.
+An experimental Android player with a 15-band software EQ written in [Blood](https://github.com/anomalyco/blood). Resonance installs as `com.euphonia.blood.resonance` alongside [Euphonia](https://github.com/nur12islam/Euphonia) and earlier Blood builds. It has its own library and settings.
+
+## Download for Android
+
+[**Download Euphonia Resonance 0.3.0 (ARM64 APK, 9.04 MiB)**](https://github.com/nur12islam/Euphonia-blood/raw/refs/heads/main/releases/Euphonia-Resonance-0.3.0-arm64.apk)
+
+This debug-signed preview requires Android 9 or later on an ARM64 device. [View the APK in the repository](releases/Euphonia-Resonance-0.3.0-arm64.apk) or [verify its SHA-256 checksum](releases/SHA256SUMS.txt). The older `Euphonia-blood-arm64.apk` is version 0.2.
 
 ## Listen and compare
 
