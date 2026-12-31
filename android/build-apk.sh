@@ -18,9 +18,9 @@ blood build euphonia.main --release --target android-arm64 --emit cdylib \
     -Ibuild -L"$lib" -Wl,-z,max-page-size=16384 -Wl,-z,defs -Wl,-soname,libeuphonia_jni.so \
     android/host/euphonia_jni.c -leuphonia_core -llog -lm -o "$lib/libeuphonia_jni.so"
 
-gradle -p android testDebugUnitTest assembleDebug "$@"
-apk=build/Euphonia-Resonance-0.3.0-arm64.apk
-cp android/build/outputs/apk/debug/Resonance-debug.apk "$apk"
+gradle -p android testDebugUnitTest assemblePreview "$@"
+apk=build/Euphonia-Resonance-0.4.0-arm64.apk
+cp android/build/outputs/apk/preview/Resonance-preview.apk "$apk"
 "$tools/apksigner" verify --verbose "$apk"
 "$tools/zipalign" -c -P 16 4 "$apk"
 for so in "$lib"/*.so; do

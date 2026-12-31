@@ -15,7 +15,7 @@ pub fn render_summary(s: EuphoniaState) -> str {
     let r63 = resp_63.to_i64()
     let r1k = resp_1k.to_i64()
     let r10k = resp_10k.to_i64()
-    "Euphonia Resonance v0.3.0\nTheme: ${s.theme.label()} (primary #C9FB00, bg=${p.background})\nTrack: ${current_track_title(s)} — ${current_track_artist(s)} [$state_lbl]\nFormat: ${current_track_format(s)} (${format_duration(s.elapsed_sec)} / ${format_duration(current_track_duration(s))})\nEQ: $eq_lbl (15 bands, preamp ${s.preamp_db.to_i64()} dB) | 63Hz=$r63 dB, 1K=$r1k dB, 10K=$r10k dB\nLibrary: ${s.tracks.len()} tracks, ${s.playlists.len()} playlists\n"
+    "Euphonia Resonance v0.4.0\nTheme: ${s.theme.label()} (primary #C9FB00, bg=${p.background})\nTrack: ${current_track_title(s)} — ${current_track_artist(s)} [$state_lbl]\nFormat: ${current_track_format(s)} (${format_duration(s.elapsed_sec)} / ${format_duration(current_track_duration(s))})\nEQ: $eq_lbl (15 bands, preamp ${s.preamp_db.to_i64()} dB) | 63Hz=$r63 dB, 1K=$r1k dB, 10K=$r10k dB\nLibrary: ${s.tracks.len()} tracks, ${s.playlists.len()} playlists\n"
 }
 
 pub fn main() fails { std.sys.IoError } {

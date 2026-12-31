@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Euphonia mark: an orb of sound. The waveform is drawn in the background
+     colour, so the orb reads as one solid disc with the wave cut through it.
+     Geometry stays inside the 66dp adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized Euphonia audio waveform in Brand Lime #C9FB00 -->
     <path
-        android:fillColor="#C9FB00"
-        android:pathData="M34,44c2.21,0 4,1.79 4,4v12c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-12c0,-2.21 1.79,-4 4,-4z" />
+        android:fillColor="#FFC9FB00"
+        android:pathData="M24.00,54 A30.00,30.00 0 1,0 84.00,54 A30.00,30.00 0 1,0 24.00,54 Z" />
     <path
-        android:fillColor="#38E5B7"
-        android:pathData="M47,33c2.21,0 4,1.79 4,4v34c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-34c0,-2.21 1.79,-4 4,-4z" />
-    <path
-        android:fillColor="#C9FB00"
-        android:pathData="M60,26c2.21,0 4,1.79 4,4v48c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-48c0,-2.21 1.79,-4 4,-4z" />
-    <path
-        android:fillColor="#A6FF38"
-        android:pathData="M73,39c2.21,0 4,1.79 4,4v22c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4v-22c0,-2.21 1.79,-4 4,-4z" />
+        android:strokeColor="#FF0B1220"
+        android:strokeWidth="7.00"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M35.00,54.00 C39.00,54.00 42.50,43.00 46.00,43.00 C49.50,43.00 53.00,54.00 56.50,54.00 C60.00,54.00 63.50,65.00 67.00,65.00 C70.50,65.00 73.00,54.00 73.00,54.00" />
 </vector>

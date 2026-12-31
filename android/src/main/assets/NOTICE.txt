@@ -1,0 +1,9 @@
+Euphonia Resonance 0.4.0
+The launcher mark, player icons and visual layout follow Euphonia by nur12islam
+and its contributors, based on LastWave. Upstream revision:
+https://github.com/nur12islam/Euphonia/tree/e1cd3467a8606b2c6c1ab325284b429fac5a5f36
+See Euphonia-GPL-3.0.txt for the upstream license.
+Source for this build: https://github.com/nur12islam/Euphonia-blood
+
+Google Sans Flex is included under the SIL Open Font License 1.1.
+See GoogleSansFlex-OFL.txt.

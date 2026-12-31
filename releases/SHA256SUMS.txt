@@ -1,2 +1,3 @@
 c89358f5c090ec3c647a57a977cf27026fda0085833c423f9fcd1448d90892ed  Euphonia-blood-arm64.apk
 65b0cc6f9a9d10967ffc911fe242af192adfa39bb34cb0bf070f04abbf35f96f  Euphonia-Resonance-0.3.0-arm64.apk
+e0d72045b647de1343ba28fcabc332ca36477b22419a434a98bda34a756f7bad  Euphonia-Resonance-0.4.0-arm64.apk

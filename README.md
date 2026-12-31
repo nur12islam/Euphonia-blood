@@ -1,20 +1,33 @@
-# Euphonia Resonance 0.3.0
+# Euphonia Resonance 0.4.0
 
-An experimental Android player with a 15-band software EQ written in [Blood](https://github.com/anomalyco/blood). Resonance installs as `com.euphonia.blood.resonance` alongside [Euphonia](https://github.com/nur12islam/Euphonia) and earlier Blood builds. It has its own library and settings.
+An experimental Android player with a 15-band software EQ written in [Blood](https://github.com/anomalyco/blood). Resonance installs as `com.euphonia.blood.resonance` alongside [Euphonia](https://github.com/nur12islam/Euphonia). It has its own library and settings.
 
 ## Download for Android
 
-[**Download Euphonia Resonance 0.3.0 (ARM64 APK, 9.04 MiB)**](https://github.com/nur12islam/Euphonia-blood/raw/refs/heads/main/releases/Euphonia-Resonance-0.3.0-arm64.apk)
+[**Download Euphonia Resonance 0.4.0 (ARM64 APK)**](https://github.com/nur12islam/Euphonia-blood/raw/refs/heads/main/releases/Euphonia-Resonance-0.4.0-arm64.apk)
 
-This debug-signed preview requires Android 9 or later on an ARM64 device. [View the APK in the repository](releases/Euphonia-Resonance-0.3.0-arm64.apk) or [verify its SHA-256 checksum](releases/SHA256SUMS.txt). The older `Euphonia-blood-arm64.apk` is version 0.2.
+This debug-signed preview requires Android 9 or later on an ARM64 device. [View the APK in the repository](releases/Euphonia-Resonance-0.4.0-arm64.apk) or [verify its SHA-256 checksum](releases/SHA256SUMS.txt). The published 0.4 APK uses the same app ID and signing certificate as the 0.3 APK. It can update that installation in place.
 
-## Listen and compare
+## What's in 0.4
 
-1. Open **Library → Scan Local Music** and choose a track.
-2. Open **Lab**. Choose a preset or drag a dot vertically. Sliders allow adjustments in 0.1 dB steps. Your changes are saved in one **My preset** slot.
-3. Switch between **A · Dry** and **B · EQ** while listening. Choose **Default** for flat gains. The display shows the modelled frequency response including automatic gain compensation. Before playback it previews at 48 kHz.
+The Android interface follows Euphonia’s Feed, Stats and Library layout. It uses Google Sans Flex, Euphonia’s launcher mark and player icons, a floating navigation bar, a compact player and an expanded queue. The interface uses Android Views and has a smaller feature set than the Compose app.
 
-The app retains the search, preview, liked tracks and synced lyrics features. Online results depend on third-party services. Local playback uses MediaStore. The Android entry point is [MainActivity](android/java/com/euphonia/blood/MainActivity.java). Older Vulkan experiments are separate from this APK.
+- **Feed** opens Quick picks with mood filters and a recent listening shelf. The starter mix uses Hindi indie songs. The last results for each mood are cached.
+- **Search** supports YouTube Music song metadata, pasted YouTube links and local audio. The old iTunes sample feed has been removed. Opening a previously liked sample searches for its title and artist.
+- **Stats** shows play starts and listening time on this device. The track, artist and album counts cover the 40 most recent unique tracks.
+- **Library** holds liked songs, device audio and recent tracks.
+
+### YouTube playback
+
+Select a result to open the official YouTube IFrame player. The app imposes no 30-second limit. YouTube controls availability, ads, playback and embedding. Keep the player visible. Leaving the player stops embedded playback and reopening it requests the last playback position. If a video cannot be embedded, choose **Open in YouTube**. Search uses YouTube Music’s unofficial WEB_REMIX metadata endpoint, which can change. The player needs an up-to-date Android System WebView.
+
+### Local audio and Blood EQ
+
+1. Open **Library → Device audio** and grant audio access to scan your music.
+2. Play a local track and tap **Equalizer**. The profile button also opens settings and the EQ. Select a preset or drag a dot vertically. Your changes are saved in **My preset**.
+3. Compare **A · Dry** and **B · EQ**. Choose **Default** for flat gains. The graph includes automatic gain compensation and previews at 48 kHz before local playback.
+
+Blood EQ and synced lyrics are available for local tracks only. YouTube audio stays inside the embedded player. The Android entry point is [MainActivity](android/java/com/euphonia/blood/MainActivity.java). See [asset credits](android/src/main/assets/NOTICE.txt) for attribution.
 
 ## How audio moves through the app
 
@@ -32,7 +45,7 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 bash android/build-apk.sh
 ```
 
-The script runs Blood, host JNI and Media3 JVM tests, builds both ARM64 shared libraries, assembles a debug APK and verifies its signature, packaged libraries and 16 KB alignment. Output is `build/Euphonia-Resonance-0.3.0-arm64.apk` for Android 9 or later. The local Gradle debug keystore signs the preview. Updates require the same signing key.
+The script runs Blood, host JNI and Media3 JVM tests, builds both ARM64 shared libraries, assembles the non-debuggable preview APK and verifies its signature, packaged libraries and 16 KB alignment. Output is `build/Euphonia-Resonance-0.4.0-arm64.apk` for Android 9 or later. The local Gradle debug keystore signs the preview. Updates require the same signing key.
 
 ## Additional checks
 
